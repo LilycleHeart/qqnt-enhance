@@ -1,6 +1,6 @@
 # QQ 增强 · qq-enhance（SnowLora 版）
 
-QQNT 功能插件合集：防撤回 · 记住浏览位置 · 右键复读 · 发送时自动 pangu · 引用不带 @ · 戳一戳无冷却 · 卡片用浏览器打开 · 本地表情包。
+QQNT 功能插件合集：防撤回 · 记住浏览位置 · 右键复读 · 发送时自动 pangu · 引用不带 @ · 戳一戳无冷却 · 卡片用浏览器打开 · 本地表情包（支持 GitHub 云端同步、聊天图片右键保存和 Telegram 贴纸包同步）。
 
 > LiteLoaderQQNT 版在 [liteloader 分支](https://github.com/LilycleHeart/qqnt-enhance/tree/liteloader)。
 
@@ -18,6 +18,9 @@ main 分支是 **SnowLora 版**：由 SnowLora 外部注入，不修改 QQ 安�
 | **戳一戳无冷却** | 右键头像点「戳一戳」不再受 10 秒冷却限制，可以连续戳。点的时候把界面自己的处理截下来，直接调内核 `sendNudge` 发，冷却判断不会跑。**默认关闭**，需要时在设置页打开 |
 | **卡片用浏览器打开** | 点 B 站、腾讯文档等「QQ小程序」分享卡片，取卡片里的网页链接用默认浏览器打开，不再弹「文件已损坏，请重新安装QQ」。没有网页链接的卡片照旧交给 QQ |
 | **本地表情包** | 表情面板底部多一个「本地表情」分类：每个子文件夹是一个分组，另有独立的收藏分组。点一下直接发送，Ctrl/Shift + 点击发完不收起面板；底栏文件夹可拖动排序，设置页能隐藏 QQ 自带的「搜索表情」「默认表情」「我的收藏」 |
+| **本地表情云端同步（GitHub）** | 支持私有或公开仓库，按 Git blob SHA 跳过未变图片，大批量保存时分批提交。收藏和分组排序可跨设备同步，支持代理、启动自动拉取和可选的镜像删除。Token 独立存储，系统加密可用时加密，不写入配置或日志 |
+| **聊天图片右键保存到本地表情** | 在消息图片上右键点「保存到本地表情」，可预览图片、选择或新建分组、加入收藏。分组内按 MD5 去重，可选保存后同步到 GitHub |
+| **Telegram 贴纸包同步** | 使用免费的 Bot Token，按链接或短名添加贴纸包，勾选要同步的包并自定义分组。按 `file_unique_id` 跳过已同步的贴纸，静态 `.webp` 原样保存，动态 `.webm`、`.tgs` 和动画 `.webp` 自动转为透明 GIF，可联动推送到 GitHub |
 
 设置：QQ 设置窗左侧「**QQ 增强**」，每项单独开关，改了立刻生效。
 
@@ -40,9 +43,16 @@ QQ 增强只从本仓库发布，不在 SnowLora 插件索引里，设置页的�
 
 | 文件 | 内容 |
 |---|---|
-| `config.json` | 各功能开关、表情文件夹位置 |
+| `config.json` | 各功能开关、表情文件夹位置和同步设置 |
 | `stickers\` | 默认的表情文件夹（设置页可换成别的文件夹） |
 | `sticker-favs.json` | 本地表情的收藏 |
+| `sticker-meta.json` | 本地表情的分组排序 |
+| `cloud-token.dat` | 独立存储的 GitHub Token |
+| `cloud-sync-state.json` | GitHub 同步状态和最近的同步结果 |
+| `tg-token.dat` | 独立存储的 Telegram Bot Token |
+| `tg-packs.json` | Telegram 贴纸包清单、勾选状态和分组 |
+| `tg-sync-state.json` | Telegram 贴纸同步记录和最近的同步结果 |
+| `tg-venv\` | 动态贴纸转码用的 Python 虚拟环境 |
 | `anti-recall\messages\<msgId>.json` | 被撤回消息的原文 |
 | `anti-recall\recalled.json` | 撤回列表（重启后仍有标记） |
 | `plugin.log` | 日志 |
@@ -50,6 +60,18 @@ QQ 增强只从本仓库发布，不在 SnowLora 插件索引里，设置页的�
 表情文件夹默认位置：如果原来的 LiteLoader 数据目录还在，**优先沿用** `%APPDATA%\LiteLoaderQQNT\data\qq-enhance\stickers`（旧表情不用搬）；否则用上面目录下的 `stickers\`。
 
 迁移：首次运行会把旧数据目录里的 `config.json`、`sticker-favs.json`、`anti-recall`、`sticker-cache` 复制过来，**`stickers` 保留在原路径不复制**。
+
+Token 文件优先使用 Electron 系统加密。系统加密不可用时，Token 以 Base64 编码独立保存，此时设置页会提示。
+
+## Telegram 动态贴纸转码
+
+静态贴纸可直接同步。动态贴纸需要 Python 3，请在 PowerShell 中运行以下命令安装转码依赖：
+
+```powershell
+$tgVenv = Join-Path $env:APPDATA 'QQ\snowlora\qq-enhance\tg-venv'; python -m venv $tgVenv; if ($LASTEXITCODE -eq 0) { & (Join-Path $tgVenv 'Scripts\python.exe') -m pip install rlottie-python imageio-ffmpeg Pillow }
+```
+
+安装后在「QQ 增强 → Telegram 贴纸包同步」中点「测试连接」，可同时检查 Bot Token 和转码环境。
 
 ## 与 LiteLoader 版的差异
 
@@ -72,8 +94,11 @@ QQ 增强只从本仓库发布，不在 SnowLora 插件索引里，设置页的�
 ```
 snowlora-plugin.json  插件清单：id、版本、minSnowLora、两条规则（main.js / settings-hook.js）
 main.js               主进程：配置读写、防撤回、pangu 与 sendNudge hook、桥接方法、窗口注入与去重、旧数据迁移
+cloud-sync.js         GitHub 表情同步、分批提交和元数据合并
+tg-sync.js            Telegram 贴纸包管理、增量下载和转码调度
+tg-convert.py         将 Telegram 动态贴纸转为透明 GIF
 settings-hook.js      设置窗创建钩子：让「QQ 增强」页在设置窗里挂上
-renderer.js           renderer 包（由 build.py 生成，被 main.js 注入页面）
+renderer.js           由 main.js 注入页面的 renderer 包
 settings-ui.js        设置页 UI 源，构建时拼进 renderer.js
 vue-bridge.js         Vue 实例访问兼容层，构建时拼进 renderer.js
 build.py              从 LiteLoader 版源码拼出 renderer.js
@@ -87,7 +112,7 @@ build.py              从 LiteLoader 版源码拼出 renderer.js
 python build.py <qq-enhance LiteLoader 版目录>
 ```
 
-输出 `renderer.js`；`settings-ui.js`、`vue-bridge.js` 由脚本拼接进去。
+脚本会将 `settings-ui.js`、`vue-bridge.js` 拼入输出的基础 `renderer.js`。重新生成时需合回 SnowLora 版的表情同步与聊天图片菜单逻辑。
 
 ## 发布
 
@@ -102,7 +127,9 @@ gh release create "v<版本>" --repo LilycleHeart/qqnt-enhance "dist/qq-enhance-
 
 ## 风险提示
 
-移植机制本身不改 QQ 文件、不加网络请求；但**防撤回**（拦截消息、落盘）和**发送类**（复读、表情包、pangu）属于行为层面的修改，是否触发风控无法保证。建议默认关闭不用的项。
+移植机制本身不改 QQ 文件。**防撤回**（拦截消息、落盘）和**发送类**（复读、表情包、pangu）属于行为层面的修改，是否触发风控无法保证。建议默认关闭不用的项。
+
+配置 GitHub 或 Telegram 同步后，手动测试连接、同步，或启用的自动同步触发时，插件会访问对应的 GitHub REST API 或 Telegram Bot API。未配置同步时，插件不会向这两个服务发起请求。
 
 ## 问题反馈
 

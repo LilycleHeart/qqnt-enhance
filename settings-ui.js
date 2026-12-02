@@ -44,6 +44,41 @@
   color: inherit; font-size: 12px; cursor: pointer;
 }
 .qe-settings-view setting-button:hover { background: rgba(127,127,127,.18); }
+.qe-settings-view .qe-cloud-settings label { font-size: 13px; }
+.qe-settings-view .qe-cloud-settings .qe-input, .qe-settings-view .qe-cloud-button {
+  box-sizing: border-box; min-width: 0; min-height: 29px; border-radius: 7px; font: inherit; font-size: 12px;
+  padding: 4px 8px; border: 1px solid rgba(127,127,127,.3); background: rgba(127,127,127,.09); color: inherit;
+}
+.qe-settings-view .qe-cloud-settings .qe-input { width: 205px; max-width: 100%; }
+.qe-settings-view .qe-cloud-settings .qe-cloud-branch { width: 88px; }
+.qe-settings-view .qe-cloud-settings .qe-input:focus-visible, .qe-settings-view .qe-cloud-button:focus-visible {
+  outline: 2px solid var(--ll-brand, var(--brand_standard, #0099ff)); outline-offset: 1px;
+}
+.qe-settings-view .qe-cloud-settings .qe-input::placeholder { color: inherit; opacity: .55; }
+.qe-settings-view .qe-cloud-fields { display: flex; justify-content: flex-end; flex-wrap: wrap; align-items: center; gap: 6px; }
+.qe-settings-view .qe-cloud-wrap { flex-wrap: wrap; }
+.qe-settings-view .qe-cloud-status { flex: 1 1 180px; overflow-wrap: anywhere; }
+.qe-settings-view .qe-cloud-button { cursor: pointer; white-space: nowrap; }
+.qe-settings-view .qe-cloud-button:hover:enabled { background: rgba(127,127,127,.18); }
+.qe-settings-view .qe-cloud-button:disabled { opacity: .5; cursor: default; }
+.qe-settings-view .qe-tg-settings .qe-tg-wide { width: 330px; }
+.qe-settings-view .qe-tg-settings form { min-width: 0; max-width: 100%; }
+.qe-settings-view .qe-tg-settings textarea { resize: vertical; }
+.qe-settings-view .qe-tg-settings [hidden] { display: none; }
+.qe-settings-view .qe-tg-settings input[type="checkbox"] {
+  flex: 0 0 auto; margin: 0; width: 16px; height: 16px; accent-color: var(--ll-brand, var(--brand_standard, #1d9bf0));
+}
+.qe-settings-view .qe-tg-packs { margin: 6px 0; }
+.qe-settings-view .qe-tg-packs:empty { margin: 0; }
+.qe-settings-view .qe-tg-packs + setting-item { margin-top: 6px; }
+.qe-settings-view .qe-tg-pack-label { display: flex; align-items: flex-start; gap: 8px; min-width: 0; overflow-wrap: anywhere; }
+.qe-settings-view .qe-tg-pack-label input { margin-top: 2px; }
+.qe-settings-view .qe-tg-pack-label > span { min-width: 0; }
+.qe-settings-view .qe-tg-settings .qe-tg-group { width: 145px; }
+.qe-settings-view .qe-tg-settings .qe-tg-primary {
+  border-color: var(--ll-brand, var(--brand_standard, #1d9bf0)); font-weight: 600;
+}
+
 
 .qe-settings-view { box-sizing: border-box; padding: 8px 26px 28px; }
 .qe-settings-view::before { content: none; }

@@ -15,6 +15,9 @@ const ICON = '<svg viewBox="0 0 24 24" width="24" height="24" fill="currentColor
 const STAR = '<svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor"><path d="M12 17.27 18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21z"/></svg>';
 const ICON_FOLDER = '<svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path d="M20 6h-8l-2-2H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2zm0 12H4V8h16v10z"/></svg>';
 const ICON_REFRESH = '<svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path d="M17.65 6.35A7.958 7.958 0 0 0 12 4c-4.42 0-7.99 3.58-7.99 8s3.57 8 7.99 8c3.73 0 6.84-2.55 7.73-6h-2.08A5.99 5.99 0 0 1 12 18c-3.31 0-6-2.69-6-6s2.69-6 6-6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z"/></svg>';
+const cloudIcon = arrow => '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17H6a4 4 0 0 1-.9-7.9 6 6 0 0 1 11.7-.8A4.4 4.4 0 0 1 18.1 17H17"/><path d="' + arrow + '"/></svg>';
+const ICON_CLOUD_PULL = cloudIcon('M12 12v9m-3-3 3 3 3-3');
+const ICON_CLOUD_PUSH = cloudIcon('M12 21v-9m-3 3 3-3 3 3');
 
 const ICON_BACK = '<svg viewBox="0 0 24 24" width="24" height="24" fill="currentColor"><path d="M11.99 2C6.47 2 2 6.48 2 12s4.47 10 9.99 10C17.52 22 22 17.52 22 12S17.52 2 11.99 2zM12 20c-4.42 0-8-3.58-8-8s3.58-8 8-8 8 3.58 8 8-3.58 8-8 8zm3.5-9c.83 0 1.5-.67 1.5-1.5S16.33 8 15.5 8 14 8.67 14 9.5s.67 1.5 1.5 1.5zm-7 0c.83 0 1.5-.67 1.5-1.5S9.33 8 8.5 8 7 8.67 7 9.5 7.67 11 8.5 11zm3.5 6.5c2.33 0 4.31-1.46 5.11-3.5H6.89c.8 2.04 2.78 3.5 5.11 3.5z"/></svg>';
 const STAR_BIG = '<svg viewBox="0 0 24 24" width="24" height="24" fill="currentColor"><path d="M12 17.27 18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21z"/></svg>';
@@ -68,6 +71,14 @@ const CSS = `
   color: var(--icon_primary, var(--ll-on-glass, currentColor)); font: inherit;
 }
 #qe-sticker-view .qe-sp-act { width: 28px; color: var(--ll-on-glass-2, var(--text_secondary, #888)); }
+#qe-sticker-view .qe-sp-act:disabled { opacity: .55; cursor: default; }
+#qe-sticker-view .qe-sp-act[aria-busy="true"] svg { display: none; }
+#qe-sticker-view .qe-sp-act[aria-busy="true"]::after {
+  content: ""; width: 12px; height: 12px; border: 2px solid currentColor; border-right-color: transparent;
+  border-radius: 50%; animation: qe-cloud-spin .75s linear infinite;
+}
+@keyframes qe-cloud-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { #qe-sticker-view .qe-sp-act[aria-busy="true"]::after { animation: none; } }
 #qe-sticker-view .qe-sp-back { margin-right: 2px; }
 #qe-sticker-view .qe-sp-tab img { width: 28px; height: 28px; object-fit: cover; border-radius: 6px; pointer-events: none; }
 #qe-sticker-view .qe-sp-tab:hover, #qe-sticker-view .qe-sp-act:hover { background: var(--overlay_hover, rgba(127,127,127,.14)); }
@@ -98,6 +109,33 @@ body[data-qe-hide-fav] .expression-panel .tabs-container-item[aria-label="我的
 #qe-sticker-view .qe-sp-tab.is-drop-after { box-shadow: inset -2px 0 0 var(--ll-brand, var(--brand_standard, #0099ff)); }
 .expression-panel .qe-st-tab { color: var(--icon_primary, currentColor); }
 .expression-panel .qe-st-tab svg { width: 24px; height: 24px; display: block; }
+#qe-save-sticker-modal {
+  width: min(370px, calc(100vw - 32px)); max-height: calc(100vh - 32px); margin: auto;
+  box-sizing: border-box; border-radius: 16px; border: 1px solid rgba(127,127,127,.22); padding: 20px;
+  color: var(--ll-on-glass, var(--text_primary, CanvasText)); background: var(--ll-float-bg, var(--bg_top_light, Canvas));
+  box-shadow: 0 12px 45px rgba(0,0,0,.28); backdrop-filter: blur(20px);
+}
+#qe-save-sticker-modal::backdrop { background: rgba(0,0,0,.28); }
+#qe-save-sticker-modal form { display: grid; gap: 12px; }
+#qe-save-sticker-modal h2 { margin: 0; font: 600 16px/1.4 system-ui, sans-serif; }
+#qe-save-sticker-modal .qe-save-preview {
+  box-sizing: border-box; width: 100%; height: 120px; object-fit: contain; border-radius: 9px;
+  padding: 8px; background: rgba(127,127,127,.12);
+}
+#qe-save-sticker-modal label, #qe-save-sticker-modal small { font-size: 13px; }
+#qe-save-sticker-modal label { display: flex; align-items: center; gap: 7px; }
+#qe-save-sticker-modal small { color: var(--ll-on-glass-2, var(--text_secondary, currentColor)); }
+#qe-save-sticker-modal .qe-save-error:empty { display: none; }
+#qe-save-sticker-modal :is(select, input[type="text"], button) {
+  box-sizing: border-box; font: inherit; color: inherit; border: 1px solid rgba(127,127,127,.3);
+  border-radius: 7px; padding: 6px 9px; background: rgba(127,127,127,.09);
+}
+#qe-save-sticker-modal option { background: Canvas; color: CanvasText; }
+#qe-save-sticker-modal select { min-width: 0; flex: 1; }
+#qe-save-sticker-modal footer { display: flex; justify-content: flex-end; gap: 8px; }
+#qe-save-sticker-modal button { cursor: pointer; }
+#qe-save-sticker-modal button[type="submit"] { background: var(--ll-brand, var(--brand_standard, #067bd1)); color: white; border-color: transparent; }
+#qe-save-sticker-modal button:disabled { opacity: .6; cursor: default; }
 `;
 
 function appimg(p) {
@@ -116,6 +154,11 @@ function installStickers(api, getConfig, toast) {
     let panelWasOpen = false;
     let recheck = 0, recheckLeft = 0;
     let raf = 0;
+    let orderWrite = null;
+    let reloadNumber = 0;
+    let cloudAction = "";
+    let remoteAction = "";
+    let lastProgressToast = 0;
 
     const style = document.createElement("style");
     style.id = "qq-enhance-sticker-style";
@@ -144,7 +187,10 @@ function installStickers(api, getConfig, toast) {
     }
 
     function loadOrder() {
-        try { return JSON.parse(localStorage.getItem(ORDER_KEY) || "[]"); } catch (e) { return []; }
+        try {
+            const saved = JSON.parse(localStorage.getItem(ORDER_KEY) || "[]");
+            return Array.isArray(saved) ? saved : [];
+        } catch (e) { return []; }
     }
     function sortGroups() {
         const order = loadOrder();
@@ -161,14 +207,74 @@ function installStickers(api, getConfig, toast) {
         try { localStorage.setItem(ORDER_KEY, JSON.stringify(names)); } catch (e) {}
         sortGroups();
         render();
+        if (api.stickerSetOrder) {
+            const pending = Promise.resolve(orderWrite).catch(() => {}).then(() => api.stickerSetOrder(names));
+            orderWrite = pending;
+            pending.catch(() => toast("分组顺序未能保存")).finally(() => {
+                if (orderWrite === pending) { orderWrite = null; reload(); }
+            });
+        }
     }
 
     async function reload() {
-        try { data = await api.stickerList(); } catch (e) { data = { groups: [], favs: [], root: "" }; }
+        const version = ++reloadNumber;
+        let next;
+        try { next = await api.stickerList(); } catch (e) { return; }
+        if (version !== reloadNumber || !next) return;
+        data = next;
+        const local = loadOrder();
+        if (!orderWrite && Array.isArray(next.order)) {
+            if (next.order.length || next.orderPersisted) {
+                if (JSON.stringify(local) !== JSON.stringify(next.order)) {
+                    try { localStorage.setItem(ORDER_KEY, JSON.stringify(next.order)); } catch (e) {}
+                }
+            } else if (local.length && api.stickerSetOrder) {
+                api.stickerSetOrder(local).catch(() => {});
+            }
+        }
         sortGroups();
         favSet = new Set(data.favs || []);
         if (tab !== FAV && !data.groups.some(g => g.name === tab)) tab = FAV;
         if (active) render();
+    }
+
+    function updateCloudButtons() {
+        if (!view) return;
+        const action = cloudAction || remoteAction;
+        for (const button of view.querySelectorAll('[data-act^="cloud-"]')) {
+            button.disabled = !!action || !api.cloudPull;
+            button.setAttribute("aria-busy", String(button.dataset.act === "cloud-" + action));
+        }
+    }
+
+    api.onCloudProgress?.(event => {
+        remoteAction = event.stage === "done" ? "" : event.action;
+        updateCloudButtons();
+        if (cloudAction === event.action && event.stage !== "done" && event.message && Date.now() - lastProgressToast > 450) {
+            lastProgressToast = Date.now();
+            toast(event.message);
+        }
+    });
+
+    async function runCloud(action) {
+        if (cloudAction || remoteAction) return;
+        if (!getConfig().cloudRepo) {
+            toast("请先到「QQ 设置 → QQ 增强」配置 GitHub 仓库");
+            return;
+        }
+        cloudAction = action;
+        lastProgressToast = 0;
+        updateCloudButtons();
+        try {
+            const result = await (action === "pull" ? api.cloudPull() : api.cloudPush());
+            await reload();
+            toast(result.summary || result.error || "云端同步失败");
+        } catch (e) {
+            toast(e.message || "云端同步失败");
+        } finally {
+            cloudAction = "";
+            updateCloudButtons();
+        }
     }
 
     function build() {
@@ -180,10 +286,13 @@ function installStickers(api, getConfig, toast) {
             '<button type="button" class="qe-sp-tab qe-sp-back" data-act="back" title="切回 QQ 表情">' + ICON_BACK + '</button>' +
             '<div class="qe-sp-tabs"></div>' +
             '<button type="button" class="qe-sp-act" data-act="refresh" title="刷新">' + ICON_REFRESH + '</button>' +
-            '<button type="button" class="qe-sp-act" data-act="open" title="打开表情文件夹">' + ICON_FOLDER + '</button></div>';
+            '<button type="button" class="qe-sp-act" data-act="open" title="打开表情文件夹">' + ICON_FOLDER + '</button>' +
+            '<button type="button" class="qe-sp-act" data-act="cloud-pull" title="从 GitHub 拉取云端表情">' + ICON_CLOUD_PULL + '</button>' +
+            '<button type="button" class="qe-sp-act" data-act="cloud-push" title="保存本地表情到 GitHub">' + ICON_CLOUD_PUSH + '</button></div>';
         grid = view.querySelector(".qe-sp-grid");
         tabsEl = view.querySelector(".qe-sp-tabs");
         document.body.appendChild(view);
+        updateCloudButtons();
 
         // 面板外点击会让 QQ 收起表情面板；内容层不在面板 DOM 里，得挡住 mousedown，免得 QQ 以为点到了外面
         view.addEventListener("mousedown", e => e.stopPropagation());
@@ -193,6 +302,7 @@ function installStickers(api, getConfig, toast) {
             if (act) {
                 if (act.dataset.act === "back") { setLast(false); deactivate(); }
                 else if (act.dataset.act === "open") api.stickerOpenDir();
+                else if (act.dataset.act.startsWith("cloud-")) runCloud(act.dataset.act.slice(6));
                 else reload().then(() => toast("已刷新"));
                 return;
             }
@@ -480,6 +590,7 @@ function installStickers(api, getConfig, toast) {
         if (justOpened && lastOursVal && !active) activate();
     }
 
+    if (loadOrder().length) reload(); // 将旧版只存在浏览器里的顺序迁到主进程。
     return { ensure: ensureTab, reload, hide: deactivate };
 }
 
@@ -821,6 +932,224 @@ function injectRepeat(tries) {
     anchor.after(item);
 }
 
+/* ════════════════ 聊天图片保存为本地表情 ════════════════ */
+const SAVE_STICKER_ICON = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m-4-4 4 4 4-4M5 15v5h14v-5"/></svg>';
+const SAVE_GROUP_KEY = "qq-enhance-save-sticker-group";
+const SAVE_CLOUD_KEY = "qq-enhance-save-sticker-cloud";
+const PIC_SELECTOR = ".pic-element, .image-content, .image";
+const NOT_MESSAGE_PIC = ".avatar, .q-avatar, .message-avatar, .avatar-wrapper, .expression-panel, #qe-sticker-view, #qe-save-sticker-modal";
+let imageMenuSequence = 0;
+
+function localImagePath(src) {
+    if (typeof src !== "string" || !/^(?:appimg|file):\/\//i.test(src)) return "";
+    try {
+        const decoded = decodeURIComponent(src.replace(/^(?:appimg|file):\/\//i, "").split(/[?#]/, 1)[0]);
+        return decoded.replace(/^\/+([a-z]:[\\/])/i, "$1");
+    } catch (_) { return ""; }
+}
+
+function picturePaths(pic) {
+    const thumbs = pic.thumbPath instanceof Map ? [...pic.thumbPath.values()] : Object.values(pic.thumbPath || {});
+    return [pic.sourcePath, ...thumbs].filter(value => typeof value === "string" && value);
+}
+
+function picturePathKey(file) {
+    const value = localImagePath(file) || file;
+    return value.replace(/\\/g, "/").toLowerCase();
+}
+
+function imageContext(node) {
+    if (!node?.closest || node.closest(NOT_MESSAGE_PIC)) return null;
+    const message = node.closest(".message");
+    const container = node.closest(PIC_SELECTOR);
+    const img = node.closest("img") || (container && (container.querySelector("img") || null));
+    if (!message || (!container && !img) || (container && !message.contains(container)) || img?.closest(NOT_MESSAGE_PIC)) return null;
+    let record = recordOf(node);
+    if (!record) {
+        window.__qeMapVue?.();
+        record = recordOf(node);
+    }
+    const pics = Array.isArray(record?.elements) ? record.elements.filter(el => el?.picElement) : [];
+    if (!pics.length || record.msgId == null) return null;
+    const preview = img?.currentSrc || img?.getAttribute("src") || "";
+    const domPaths = [...new Set([preview, img?.getAttribute("src"), img?.getAttribute("data-src")].map(localImagePath).filter(Boolean))];
+    const pathKeys = new Set(domPaths.map(picturePathKey));
+    const ids = new Set();
+    const data = new Set();
+    for (let el = img || node; el && el !== message; el = el.parentElement) {
+        for (const instance of el.__VUE__ || []) {
+            const props = instance?.props;
+            if (!props) continue;
+            const value = props.element || props.msgElement || props.messageElement;
+            if (value?.elementId != null) ids.add(String(value.elementId));
+            if (props.elementId != null) ids.add(String(props.elementId));
+            if (value?.picElement) data.add(value.picElement);
+            if (props.picElement) data.add(props.picElement);
+        }
+    }
+    const score = el => {
+        const pic = el.picElement;
+        if (ids.has(String(el.elementId)) || data.has(pic)) return 4;
+        if (picturePaths(pic).some(file => pathKeys.has(picturePathKey(file)))) return 3;
+        if (pic.md5HexStr && [...data].some(value => value.md5HexStr === pic.md5HexStr)) return 2;
+        return 0;
+    };
+    const ranked = pics.map(el => ({ el, score: score(el) })).sort((a, b) => b.score - a.score);
+    let selected = ranked[0].score > (ranked[1]?.score || 0) ? ranked[0].el : null;
+    if (!selected && img) {
+        const images = [...message.querySelectorAll("img")].filter(node => !node.closest(NOT_MESSAGE_PIC));
+        if (images.length === pics.length && images.includes(img)) selected = pics[images.indexOf(img)];
+    }
+    if (!selected && pics.length === 1 && container) selected = pics[0];
+    if (!selected) return null;
+    const pic = selected.picElement;
+    const candidates = [...new Set([...picturePaths(pic), ...domPaths])];
+    return {
+        preview: preview || (candidates[0] && (/^(?:file|appimg):/i.test(candidates[0]) ? candidates[0] : appimg(candidates[0]))),
+        payload: {
+            candidatePaths: candidates, msgId: String(record.msgId), chatType: Number(record.chatType ?? record.peer?.chatType),
+            peerUid: String(record.peerUid ?? record.peer?.peerUid ?? ""), guildId: String(record.guildId ?? record.peer?.guildId ?? ""),
+            elementId: String(selected.elementId ?? ""), md5HexStr: String(pic.md5HexStr || ""), fileName: String(pic.fileName || ""),
+        },
+    };
+}
+
+document.addEventListener("contextmenu", event => {
+    const sequence = ++imageMenuSequence;
+    document.querySelectorAll(".qe-save-sticker-item").forEach(item => item.remove());
+    if (!config.stickers || !api?.stickerSaveFromMsg) return;
+    let context;
+    try { context = imageContext(event.target); } catch (_) { return; }
+    if (context) setTimeout(() => injectSaveSticker(context, sequence), 0);
+}, true);
+
+function injectSaveSticker(context, sequence, tries = 0) {
+    if (!config.stickers || sequence !== imageMenuSequence) return;
+    const menu = [...document.querySelectorAll(".q-context-menu")].find(node => node.getClientRects().length);
+    const anchor = menu && ["复读", "另存为", "另存为…", "另存为...", "添加到表情", "转发", "复制"]
+        .map(text => menuItemByText(menu, text)).find(Boolean);
+    if (!anchor) {
+        if (tries < 10) setTimeout(() => injectSaveSticker(context, sequence, tries + 1), 30);
+        return;
+    }
+    if (menu.querySelector(".qe-save-sticker-item")) return;
+    const item = anchor.cloneNode(true);
+    const label = item.querySelector(".q-context-menu-item__text");
+    if (!label) return;
+    item.classList.remove("qe-repeat-item", "q-context-menu-item--disabled");
+    item.classList.add("qe-save-sticker-item");
+    item.removeAttribute("aria-disabled");
+    label.textContent = "保存到本地表情";
+    const icon = item.querySelector("svg");
+    if (icon) icon.outerHTML = SAVE_STICKER_ICON;
+    else label.insertAdjacentHTML("beforebegin", SAVE_STICKER_ICON);
+    item.addEventListener("click", event => {
+        event.stopPropagation();
+        event.preventDefault();
+        imageMenuSequence++;
+        menu.style.display = "none";
+        document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+        document.body.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+        openSaveSticker(context).catch(() => toast("无法打开表情保存窗口"));
+    }, true);
+    anchor.after(item);
+    if (tries === 0) setTimeout(() => injectSaveSticker(context, sequence, 1), 45);
+}
+
+async function openSaveSticker({ preview, payload }) {
+    const [list, cloud] = await Promise.all([
+        api.stickerList().catch(() => ({ groups: [] })),
+        api.cloudStatus().catch(() => ({})),
+    ]);
+    if (!config.stickers || document.getElementById("qe-save-sticker-modal")) return;
+    const modal = document.createElement("dialog");
+    modal.id = "qe-save-sticker-modal";
+    modal.setAttribute("aria-labelledby", "qe-save-sticker-title");
+    modal.innerHTML = `
+<form>
+  <h2 id="qe-save-sticker-title">保存到本地表情</h2>
+  <img class="qe-save-preview" alt="聊天图片预览">
+  <label>分组 <select class="qe-save-group" autofocus></select></label>
+  <input class="qe-save-new" type="text" maxlength="255" placeholder="输入分组名" aria-label="新分组名称" hidden>
+  <label><input type="checkbox" class="qe-save-fav"> 同时加入收藏</label>
+  <label><input type="checkbox" class="qe-save-cloud" aria-describedby="qe-save-cloud-hint"> 保存后同步到 GitHub</label>
+  <small id="qe-save-cloud-hint" hidden>请在 QQ 设置 → QQ 增强配置仓库与 Token。</small>
+  <small class="qe-save-error" role="alert"></small>
+  <footer><button type="button" class="qe-save-cancel">取消</button><button type="submit">保存</button></footer>
+</form>`;
+    const image = modal.querySelector("img");
+    if (preview) image.src = preview;
+    else image.hidden = true;
+    const select = modal.querySelector("select");
+    const name = modal.querySelector(".qe-save-new");
+    const fav = modal.querySelector(".qe-save-fav");
+    const auto = modal.querySelector(".qe-save-cloud");
+    const error = modal.querySelector(".qe-save-error");
+    const save = modal.querySelector('button[type="submit"]');
+    select.add(new Option("未分组（根目录）", ""));
+    const groups = Array.isArray(list.groupNames) ? list.groupNames : list.groups.filter(item => !item.isRoot).map(item => item.name);
+    for (const group of groups) select.add(new Option(group, group));
+    const newOption = document.createElement("option");
+    newOption.textContent = "+ 新建分组…";
+    select.add(newOption);
+    const last = localStorage.getItem(SAVE_GROUP_KEY);
+    select.value = groups.includes(last) ? last : "";
+    auto.disabled = !(cloud.configured && cloud.hasToken);
+    auto.checked = !auto.disabled && localStorage.getItem(SAVE_CLOUD_KEY) === "1";
+    modal.querySelector("#qe-save-cloud-hint").hidden = !auto.disabled;
+    select.addEventListener("change", () => {
+        name.required = select.selectedOptions[0] === newOption;
+        name.hidden = !name.required;
+        if (name.required) name.focus();
+    });
+    const close = () => { modal.close(); modal.remove(); };
+    modal.addEventListener("close", () => modal.remove(), { once: true });
+    modal.addEventListener("cancel", event => { event.preventDefault(); close(); });
+    modal.addEventListener("click", event => {
+        if (event.target !== modal) return;
+        const { top, left, right, bottom } = modal.getBoundingClientRect();
+        if (event.clientX < left || event.clientX > right || event.clientY < top || event.clientY > bottom) close();
+    });
+    modal.querySelector(".qe-save-cancel").addEventListener("click", close);
+    modal.querySelector("form").addEventListener("submit", async event => {
+        event.preventDefault();
+        if (save.disabled) return;
+        const isNew = select.selectedOptions[0] === newOption;
+        if (isNew && !name.value.trim()) {
+            error.textContent = "请输入新分组名";
+            name.focus();
+            return;
+        }
+        error.textContent = "";
+        save.disabled = true;
+        save.textContent = "保存中…";
+        try {
+            const result = await api.stickerSaveFromMsg({
+                ...payload, group: isNew ? "" : select.value, newGroup: isNew ? name.value : "",
+                fav: fav.checked, autoPush: !auto.disabled && auto.checked,
+            });
+            if (!result?.ok) {
+                error.textContent = result?.error || "保存表情失败";
+                toast(error.textContent);
+                return;
+            }
+            localStorage.setItem(SAVE_GROUP_KEY, result.group || "");
+            if (!auto.disabled) localStorage.setItem(SAVE_CLOUD_KEY, auto.checked ? "1" : "0");
+            if (modal.open) close();
+            const message = result.duplicate ? "已存在相同表情" : "已保存到本地表情";
+            toast([message, result.warning, result.cloud && (result.cloud.ok ? "已同步到 GitHub" : "同步失败：" + result.cloud.error)].filter(Boolean).join(" · "));
+        } catch (e) {
+            error.textContent = e.message || "保存表情失败";
+            toast(error.textContent);
+        } finally {
+            save.disabled = false;
+            save.textContent = "保存";
+        }
+    });
+    document.body.appendChild(modal);
+    modal.showModal();
+}
+
 /* ════════════════ 4. 戳一戳无冷却 ════════════════
  * 右键头像点「戳一戳」时把界面自己的处理截下来，改走内核接口，不受 10 秒冷却限制。
  * 目标从右键的那条消息里取；认不出目标就不插手，交给 QQ 自己。 */
@@ -1057,6 +1386,361 @@ function fmtBytes(n) {
     return (n / 1024 / 1024).toFixed(1) + " MB";
 }
 
+function installCloudSettings(view, cfg) {
+    const section = view.querySelector(".qe-cloud-settings");
+    const fields = [...section.querySelectorAll("[data-cloud-field]")];
+    const actions = [...section.querySelectorAll("[data-cloud-action]")];
+    const status = section.querySelector(".qe-cloud-status");
+    const token = section.querySelector(".qe-cloud-token");
+    const tokenInfo = section.querySelector(".qe-cloud-token-info");
+    if (!api.cloudStatus) {
+        status.textContent = "下次启动 QQ 后可使用云端同步。";
+        section.querySelectorAll("input, button").forEach(control => { control.disabled = true; });
+        return;
+    }
+    let busy = false;
+    let running = false;
+    let savingToken = false;
+    let pendingFields = Promise.resolve();
+    let saved = { ...cfg };
+    for (const field of fields) field.value = saved[field.dataset.cloudField] ?? "";
+
+    function updateActions() {
+        for (const button of actions) button.disabled = running || busy;
+    }
+    function showToken(info) {
+        tokenInfo.textContent = !info.hasToken ? "未设置" :
+            (info.encrypted ? "已加密保存 " : "已保存，系统加密不可用 ") + info.masked;
+    }
+    async function refreshStatus() {
+        try {
+            const info = await api.cloudStatus();
+            showToken(info);
+            busy = info.busy;
+            updateActions();
+            if (info.progress?.message) status.textContent = info.progress.message;
+            else if (info.state?.lastTime) {
+                const time = new Date(info.state.lastTime).toLocaleString("zh-CN");
+                status.textContent = time + " · " + (info.state.error || info.state.summary);
+            } else status.textContent = "尚未同步";
+        } catch (_) {
+            status.textContent = "无法读取云端状态";
+        }
+    }
+    api.onCloudProgress(event => {
+        busy = event.stage !== "done";
+        updateActions();
+        if (event.message) status.textContent = event.message;
+        if (!busy && !running) refreshStatus();
+    });
+    refreshStatus();
+
+    function commitFields() {
+        const values = Object.fromEntries(fields.map(field => [field.dataset.cloudField, field.value]));
+        const write = pendingFields.catch(() => {}).then(async () => {
+            const changes = Object.fromEntries(Object.entries(values).filter(([key, value]) => value !== saved[key]));
+            if (!Object.keys(changes).length) return;
+            saved = await api.setConfig(changes);
+            for (const field of fields) {
+                const key = field.dataset.cloudField;
+                if (field.value === values[key]) field.value = saved[key];
+            }
+        });
+        pendingFields = write;
+        return write;
+    }
+    for (const field of fields) {
+        field.addEventListener("blur", () => commitFields().catch(e => { status.textContent = e.message; }));
+        field.addEventListener("keydown", e => {
+            if (e.key === "Enter") { e.preventDefault(); field.blur(); }
+        });
+    }
+    section.querySelector(".qe-cloud-save-fields").addEventListener("click", () => {
+        commitFields().then(() => { status.textContent = "云端设置已保存"; }).catch(e => { status.textContent = e.message; });
+    });
+
+    const tokenButtons = [...section.querySelectorAll("[data-cloud-token]")];
+    for (const button of tokenButtons) button.addEventListener("click", async () => {
+        if (savingToken) return;
+        const clear = button.dataset.cloudToken === "clear";
+        if (!clear && !token.value.trim()) { tokenInfo.textContent = "请输入 GitHub Token"; token.focus(); return; }
+        savingToken = true;
+        tokenButtons.forEach(control => { control.disabled = true; });
+        try {
+            const info = await api.cloudSetToken(clear ? "" : token.value);
+            token.value = "";
+            showToken(info);
+        } catch (e) {
+            tokenInfo.textContent = e.message || "Token 保存失败";
+        } finally {
+            savingToken = false;
+            tokenButtons.forEach(control => { control.disabled = false; });
+        }
+    });
+    for (const toggle of section.querySelectorAll("[data-cloud-toggle]")) {
+        const key = toggle.dataset.cloudToggle;
+        let updating = false;
+        const set = on => {
+            toggle.toggleAttribute("is-active", on);
+            toggle.setAttribute("aria-checked", String(on));
+        };
+        set(!!cfg[key]);
+        toggle.addEventListener("click", async () => {
+            if (updating) return;
+            updating = true;
+            const on = !toggle.hasAttribute("is-active");
+            set(on);
+            try { await api.setConfig({ [key]: on }); }
+            catch (e) { set(!on); status.textContent = e.message; }
+            finally { updating = false; }
+        });
+        toggle.addEventListener("keydown", e => {
+            if (e.key === " " || e.key === "Enter") { e.preventDefault(); toggle.click(); }
+        });
+    }
+    for (const button of actions) button.addEventListener("click", async () => {
+        if (busy || running) return;
+        running = true;
+        updateActions();
+        try {
+            await commitFields();
+            const action = button.dataset.cloudAction;
+            const method = { test: api.cloudTest, pull: api.cloudPull, push: api.cloudPush }[action];
+            const result = await method();
+            const message = result.summary || result.error || "云端操作失败";
+            status.textContent = result.time ? new Date(result.time).toLocaleString("zh-CN") + " · " + message : message;
+        } catch (e) {
+            status.textContent = e.message || "云端操作失败";
+        } finally {
+            running = false;
+            updateActions();
+        }
+    });
+}
+
+function installTelegramSettings(view, cfg) {
+    const section = view.querySelector(".qe-tg-settings");
+    const query = selector => section.querySelector(selector);
+    const status = query(".qe-tg-status");
+    if (!api.tgStatus) {
+        status.textContent = "下次启动 QQ 后可使用 Telegram 贴纸包同步。";
+        section.querySelectorAll("input, textarea, button").forEach(control => { control.disabled = true; });
+        return;
+    }
+    const token = query("#qe-tg-token");
+    const proxy = query("#qe-tg-proxy");
+    const input = query("#qe-tg-input");
+    const group = query("#qe-tg-group");
+    const autoPush = query("#qe-tg-auto-push");
+    const rows = query(".qe-tg-packs");
+    const batchButton = query("[data-tg-action='sync']");
+    let running = false;
+    let busy = false;
+    let packs = [];
+    let packSnapshot;
+    let revision = 0;
+    let savedProxy = cfg.tgProxy || "";
+    let pendingProxy = Promise.resolve();
+    proxy.value = savedProxy;
+    autoPush.checked = cfg.tgAutoPush !== false;
+
+    function updateControls() {
+        const locked = running || busy;
+        section.querySelectorAll("input, textarea, button").forEach(control => { control.disabled = locked; });
+        batchButton.disabled = locked || !packs.some(pack => pack.enabled);
+        section.setAttribute("aria-busy", String(locked));
+    }
+
+    function showToken(info) {
+        query(".qe-tg-token-info").textContent = !info.hasToken ? "未设置" :
+            (info.encrypted ? "已加密保存 " : "已保存，系统加密不可用 ") + info.masked;
+    }
+
+    function showTools(tools) {
+        const names = { ffmpeg: "ffmpeg", rlottie: "rlottie", pillow: "Pillow" };
+        const missing = Object.keys(names).filter(key => !tools?.[key]).map(key => names[key]);
+        query(".qe-tg-tools").textContent = missing.length ?
+            "转码环境缺少 " + missing.join("、") + "。静态图片仍可同步。" :
+            "转码环境就绪：ffmpeg + rlottie + Pillow";
+    }
+
+    function showPacks(next) {
+        packs = next;
+        const snapshot = JSON.stringify(packs);
+        if (snapshot === packSnapshot) return;
+        packSnapshot = snapshot;
+        rows.replaceChildren();
+        query(".qe-tg-empty").hidden = packs.length !== 0;
+        const labels = { static: "静态", video: "视频", animated: "动画" };
+        for (const pack of packs) {
+            const row = document.createElement("setting-item");
+            row.className = "qe-cloud-wrap qe-tg-pack";
+            row.dataset.tgPack = pack.name;
+            row.innerHTML = '<label class="qe-tg-pack-label"><input type="checkbox" class="qe-tg-enabled">' +
+                '<span><setting-text class="qe-tg-title"></setting-text>' +
+                '<setting-text data-type="secondary" class="qe-tg-details"></setting-text>' +
+                '<setting-text data-type="secondary" class="qe-tg-last"></setting-text></span></label>' +
+                '<form class="qe-cloud-fields qe-tg-group-form"><input class="qe-input qe-tg-group" maxlength="80">' +
+                '<button type="submit" class="qe-cloud-button" data-tg-pack-action="group">保存分组</button>' +
+                '<button type="button" class="qe-cloud-button" data-tg-pack-action="sync">同步</button>' +
+                '<button type="button" class="qe-cloud-button" data-tg-pack-action="remove" title="仅移除同步清单中的贴纸包">移除</button></form>';
+            const find = selector => row.querySelector(selector);
+            const checked = find(".qe-tg-enabled");
+            const folder = find(".qe-tg-group");
+            find(".qe-tg-title").textContent = pack.title;
+            const formats = pack.formats.map(format => labels[format]).filter(Boolean);
+            find(".qe-tg-details").textContent = [pack.name, pack.count + " 张",
+                formats.length > 1 ? "混合（" + formats.join("、") + "）" : formats[0]].filter(Boolean).join(" · ");
+            find(".qe-tg-last").textContent = pack.lastSummary || "";
+            folder.value = pack.group;
+            folder.setAttribute("aria-label", pack.title + "的本地分组名");
+            checked.checked = pack.enabled;
+            checked.addEventListener("change", async () => {
+                const enabled = checked.checked;
+                const ok = await run("正在更新贴纸包选择…", async () => {
+                    await api.tgUpdatePack(pack.name, { enabled });
+                    await refresh();
+                    status.textContent = enabled ? "已勾选 " + pack.title : "已取消勾选 " + pack.title;
+                });
+                if (!ok) checked.checked = pack.enabled;
+            });
+            find("form").addEventListener("submit", event => {
+                event.preventDefault();
+                run("正在保存分组名…", async () => {
+                    const updated = await api.tgUpdatePack(pack.name, { group: folder.value });
+                    await refresh();
+                    status.textContent = "本地分组已设为 " + updated.group;
+                });
+            });
+            find("[data-tg-pack-action='sync']").addEventListener("click", () => sync([pack.name]));
+            find("[data-tg-pack-action='remove']").addEventListener("click", () => run("正在移除贴纸包…", async () => {
+                await api.tgRemovePack(pack.name);
+                await refresh();
+                status.textContent = "已从同步清单移除 " + pack.title + "，本地图片已保留";
+            }));
+            rows.append(row);
+        }
+    }
+
+    async function refresh(initial = false) {
+        const requested = revision;
+        const info = await api.tgStatus();
+        showToken(info);
+        showTools(info.tools);
+        showPacks(info.packs);
+        query(".qe-tg-cloud-info").textContent = info.cloudConfigured ?
+            "有新贴纸时，会按上方的 GitHub 设置保存。" : "配置 GitHub 仓库和 Token 后即可自动保存。";
+        if (requested === revision) {
+            busy = !!info.busy;
+            if (info.progress?.message) status.textContent = info.progress.message;
+            else if (initial) status.textContent = info.state?.summary || "尚未同步";
+        }
+        updateControls();
+    }
+
+    async function run(message, action) {
+        if (busy || running) return false;
+        running = true;
+        updateControls();
+        status.textContent = message;
+        try {
+            await action();
+            return true;
+        } catch (error) {
+            status.textContent = error.message;
+            return false;
+        } finally {
+            running = false;
+            updateControls();
+        }
+    }
+
+    function commitProxy() {
+        const value = proxy.value;
+        pendingProxy = pendingProxy.catch(() => {}).then(async () => {
+            if (value === savedProxy) return;
+            savedProxy = (await api.setConfig({ tgProxy: value })).tgProxy;
+            if (proxy.value === value) proxy.value = savedProxy;
+        });
+        return pendingProxy;
+    }
+
+    function sync(names) {
+        return run("正在同步 Telegram 贴纸包…", async () => {
+            await commitProxy();
+            const result = await api.tgSyncPacks({ names, autoPush: autoPush.checked });
+            await refresh();
+            const reason = result.failedDetails?.[0]?.reason;
+            const details = [result.summary || result.error,
+                reason && reason !== result.error ? reason : "",
+                result.cloud && (result.cloud.ok ? "GitHub 已同步" : "GitHub 保存失败：" + result.cloud.error)];
+            status.textContent = details.filter(Boolean).join(" · ");
+        });
+    }
+
+    api.onTgProgress(event => {
+        revision++;
+        busy = event.stage !== "done";
+        if (event.message) status.textContent = event.message;
+        updateControls();
+        if (!busy && !running) refresh().catch(() => {});
+    });
+    api.onConfigChanged(next => {
+        if (!running) {
+            autoPush.checked = next.tgAutoPush !== false;
+            refresh().catch(() => {});
+        }
+    });
+    query(".qe-tg-token-form").addEventListener("submit", event => {
+        event.preventDefault();
+        if (!token.value.trim()) return;
+        run("正在保存 Telegram Bot Token…", async () => {
+            showToken(await api.tgSetToken(token.value));
+            token.value = "";
+            status.textContent = "Telegram Bot Token 已保存";
+        });
+    });
+    query("[data-tg-action='clear']").addEventListener("click", () => run("正在清除 Telegram Bot Token…", async () => {
+        showToken(await api.tgSetToken(""));
+        token.value = "";
+        status.textContent = "Telegram Bot Token 已清除";
+    }));
+    query("[data-tg-action='test']").addEventListener("click", () => run("正在连接 Telegram…", async () => {
+        await commitProxy();
+        const result = await api.tgTest();
+        showTools(result.tools);
+        status.textContent = result.summary || result.error;
+    }));
+    proxy.addEventListener("blur", () => commitProxy().catch(error => { status.textContent = error.message; }));
+    proxy.addEventListener("keydown", event => { if (event.key === "Enter") proxy.blur(); });
+    query(".qe-tg-add-form").addEventListener("submit", event => {
+        event.preventDefault();
+        run("正在读取 Telegram 贴纸包…", async () => {
+            await commitProxy();
+            const result = await api.tgAddPack({ input: input.value, group: group.value });
+            const failed = result.failed || [];
+            input.value = failed.map(pack => pack.name).join("\n");
+            if (!failed.length) group.value = "";
+            await refresh();
+            status.textContent = result.added ?
+                "已保存 " + result.added.length + " 个贴纸包" +
+                    (failed.length ? "，" + failed.length + " 个未添加（" + failed[0].name + "：" + failed[0].reason + "）" : "") :
+                "已保存贴纸包 " + result.title;
+        });
+    });
+    autoPush.addEventListener("change", async () => {
+        const enabled = autoPush.checked;
+        const ok = await run("正在保存 GitHub 联动设置…", async () => {
+            autoPush.checked = (await api.setConfig({ tgAutoPush: enabled })).tgAutoPush !== false;
+            status.textContent = autoPush.checked ? "已开启同步后自动保存到 GitHub" : "已关闭同步后自动保存到 GitHub";
+        });
+        if (!ok) autoPush.checked = !enabled;
+    });
+    batchButton.addEventListener("click", () => sync());
+    updateControls();
+    refresh(true).catch(error => { status.textContent = error.message || "无法读取 Telegram 同步状态"; });
+}
+
 async function onSettingWindowCreated(view) {
     let cfg = config;
     try { cfg = (await api.getConfig()) || cfg; } catch (e) {}
@@ -1084,6 +1768,115 @@ async function onSettingWindowCreated(view) {
     </setting-list>
   </setting-panel>
 </setting-section>
+<setting-section data-title="本地表情云端同步（GitHub）" class="qe-cloud-settings">
+  <setting-panel><setting-list data-direction="column">
+    <setting-item>
+      <div><label for="qe-cloud-repo">GitHub 仓库</label></div>
+      <div class="qe-cloud-fields">
+        <input id="qe-cloud-repo" class="qe-input" data-cloud-field="cloudRepo" placeholder="owner/repo" spellcheck="false">
+        <button type="button" class="qe-cloud-button qe-cloud-save-fields">保存设置</button>
+      </div>
+    </setting-item>
+    <setting-item>
+      <div><setting-text>分支与子目录</setting-text><setting-text data-type="secondary">子目录留空时使用仓库根目录。</setting-text></div>
+      <div class="qe-cloud-fields">
+        <input class="qe-input qe-cloud-branch" data-cloud-field="cloudBranch" placeholder="main" aria-label="GitHub 分支" spellcheck="false">
+        <input class="qe-input" data-cloud-field="cloudPath" placeholder="子目录（可选）" aria-label="仓库子目录" spellcheck="false">
+      </div>
+    </setting-item>
+    <setting-item class="qe-cloud-wrap">
+      <div>
+        <label for="qe-cloud-token">GitHub Token</label>
+        <setting-text data-type="secondary" class="qe-cloud-token-info" aria-live="polite">读取中…</setting-text>
+        <setting-text data-type="secondary">使用 Fine-grained PAT，仅为目标仓库授予 Contents: Read and write。</setting-text>
+      </div>
+      <div class="qe-cloud-fields">
+        <input id="qe-cloud-token" type="password" class="qe-input qe-cloud-token" placeholder="粘贴 GitHub Token" autocomplete="off" spellcheck="false">
+        <button type="button" class="qe-cloud-button" data-cloud-token="save">保存 Token</button>
+        <button type="button" class="qe-cloud-button" data-cloud-token="clear">清除</button>
+      </div>
+    </setting-item>
+    <setting-item>
+      <div>
+        <label for="qe-cloud-proxy">代理地址（可选）</label>
+        <setting-text data-type="secondary">留空时使用环境变量配置的代理，否则直连。</setting-text>
+      </div>
+      <input id="qe-cloud-proxy" class="qe-input" data-cloud-field="cloudProxy" placeholder="如 http://127.0.0.1:7890" spellcheck="false">
+    </setting-item>
+    <setting-item>
+      <div><setting-text>启动时自动从云端拉取</setting-text></div>
+      <setting-switch data-cloud-toggle="cloudAutoPull" role="switch" tabindex="0" aria-label="启动时自动从云端拉取"></setting-switch>
+    </setting-item>
+    <setting-item>
+      <div>
+        <setting-text>同步删除（镜像模式）</setting-text>
+        <setting-text data-type="secondary">默认关闭，只新增或更新。开启后拉取或保存会删除目标端多余的图片，保留非图片文件。</setting-text>
+      </div>
+      <setting-switch data-cloud-toggle="cloudMirrorDelete" role="switch" tabindex="0" aria-label="同步删除（镜像模式）"></setting-switch>
+    </setting-item>
+    <setting-item class="qe-cloud-wrap">
+      <setting-text class="qe-cloud-status" aria-live="polite">读取中…</setting-text>
+      <div class="qe-cloud-fields">
+        <button type="button" class="qe-cloud-button" data-cloud-action="test">测试连接</button>
+        <button type="button" class="qe-cloud-button" data-cloud-action="pull">从云端拉取</button>
+        <button type="button" class="qe-cloud-button" data-cloud-action="push">保存到云端</button>
+      </div>
+    </setting-item>
+  </setting-list></setting-panel>
+</setting-section>
+<setting-section data-title="Telegram 贴纸包同步" class="qe-cloud-settings qe-tg-settings">
+  <setting-panel><setting-list data-direction="column">
+    <setting-item class="qe-cloud-wrap">
+      <div>
+        <label for="qe-tg-token">Telegram Bot Token</label>
+        <setting-text class="qe-tg-token-info" data-type="secondary" aria-live="polite">读取中…</setting-text>
+        <setting-text data-type="secondary">在 Telegram 向 @BotFather 发送 /newbot 免费获取。Bot 仅读取贴纸包，无需登录个人账号。</setting-text>
+      </div>
+      <form class="qe-cloud-fields qe-tg-token-form">
+        <input id="qe-tg-token" type="password" class="qe-input" placeholder="粘贴 Telegram Bot Token" autocomplete="off" spellcheck="false">
+        <button type="submit" class="qe-cloud-button">保存 Token</button>
+        <button type="button" class="qe-cloud-button" data-tg-action="clear">清除</button>
+        <button type="button" class="qe-cloud-button" data-tg-action="test">测试连接</button>
+      </form>
+    </setting-item>
+    <setting-item class="qe-cloud-wrap">
+      <div>
+        <label for="qe-tg-proxy">Telegram 代理地址（可选）</label>
+        <setting-text class="qe-tg-tools" data-type="secondary" aria-live="polite">正在检测转码环境…</setting-text>
+      </div>
+      <input id="qe-tg-proxy" class="qe-input qe-tg-wide" placeholder="如 http://127.0.0.1:7897，留空沿用 GitHub 代理或系统代理" spellcheck="false">
+    </setting-item>
+    <setting-item class="qe-cloud-wrap">
+      <div>
+        <label for="qe-tg-input">添加贴纸包</label>
+        <setting-text data-type="secondary" id="qe-tg-input-hint">多个贴纸包用换行、逗号或空格分隔。</setting-text>
+      </div>
+      <form class="qe-cloud-fields qe-tg-add-form">
+        <textarea id="qe-tg-input" class="qe-input qe-tg-wide" placeholder="粘贴 https://t.me/addstickers/xxx 或贴纸包名" rows="2" aria-describedby="qe-tg-input-hint" required spellcheck="false"></textarea>
+        <input id="qe-tg-group" class="qe-input" placeholder="分组名（留空用贴纸包标题）" maxlength="80" aria-label="自定义分组名">
+        <button type="submit" class="qe-cloud-button">添加</button>
+      </form>
+    </setting-item>
+    <setting-item>
+      <div>
+        <setting-text>已选贴纸包清单</setting-text>
+        <setting-text data-type="secondary" class="qe-tg-empty">在 Telegram 打开贴纸包，从右上角菜单复制链接，再粘贴到上方。</setting-text>
+      </div>
+    </setting-item>
+    <div class="qe-tg-packs"></div>
+    <setting-item>
+      <div>
+        <label for="qe-tg-auto-push">同步后自动保存到 GitHub</label>
+        <setting-text class="qe-tg-cloud-info" data-type="secondary">正在读取 GitHub 同步设置…</setting-text>
+      </div>
+      <input id="qe-tg-auto-push" type="checkbox" role="switch">
+    </setting-item>
+    <setting-item class="qe-cloud-wrap">
+      <setting-text class="qe-cloud-status qe-tg-status" role="status">读取中…</setting-text>
+      <button type="button" class="qe-cloud-button qe-tg-primary" data-tg-action="sync">同步已勾选的贴纸包</button>
+    </setting-item>
+  </setting-list></setting-panel>
+</setting-section>
 <setting-section data-title="防撤回数据">
   <setting-panel>
     <setting-list data-direction="column">
@@ -1098,6 +1891,8 @@ async function onSettingWindowCreated(view) {
   </setting-panel>
 </setting-section>`;
 
+    installCloudSettings(view, cfg);
+    installTelegramSettings(view, cfg);
     const list = view.querySelector(".qe-features");
     for (const [key, name, desc] of FEATURES) {
         const item = document.createElement("setting-item");
@@ -1221,6 +2016,41 @@ async function onSettingWindowCreated(view) {
   color: inherit; font-size: 12px; cursor: pointer;
 }
 .qe-settings-view setting-button:hover { background: rgba(127,127,127,.18); }
+.qe-settings-view .qe-cloud-settings label { font-size: 13px; }
+.qe-settings-view .qe-cloud-settings .qe-input, .qe-settings-view .qe-cloud-button {
+  box-sizing: border-box; min-width: 0; min-height: 29px; border-radius: 7px; font: inherit; font-size: 12px;
+  padding: 4px 8px; border: 1px solid rgba(127,127,127,.3); background: rgba(127,127,127,.09); color: inherit;
+}
+.qe-settings-view .qe-cloud-settings .qe-input { width: 205px; max-width: 100%; }
+.qe-settings-view .qe-cloud-settings .qe-cloud-branch { width: 88px; }
+.qe-settings-view .qe-cloud-settings .qe-input:focus-visible, .qe-settings-view .qe-cloud-button:focus-visible {
+  outline: 2px solid var(--ll-brand, var(--brand_standard, #0099ff)); outline-offset: 1px;
+}
+.qe-settings-view .qe-cloud-settings .qe-input::placeholder { color: inherit; opacity: .55; }
+.qe-settings-view .qe-cloud-fields { display: flex; justify-content: flex-end; flex-wrap: wrap; align-items: center; gap: 6px; }
+.qe-settings-view .qe-cloud-wrap { flex-wrap: wrap; }
+.qe-settings-view .qe-cloud-status { flex: 1 1 180px; overflow-wrap: anywhere; }
+.qe-settings-view .qe-cloud-button { cursor: pointer; white-space: nowrap; }
+.qe-settings-view .qe-cloud-button:hover:enabled { background: rgba(127,127,127,.18); }
+.qe-settings-view .qe-cloud-button:disabled { opacity: .5; cursor: default; }
+.qe-settings-view .qe-tg-settings .qe-tg-wide { width: 330px; }
+.qe-settings-view .qe-tg-settings form { min-width: 0; max-width: 100%; }
+.qe-settings-view .qe-tg-settings textarea { resize: vertical; }
+.qe-settings-view .qe-tg-settings [hidden] { display: none; }
+.qe-settings-view .qe-tg-settings input[type="checkbox"] {
+  flex: 0 0 auto; margin: 0; width: 16px; height: 16px; accent-color: var(--ll-brand, var(--brand_standard, #1d9bf0));
+}
+.qe-settings-view .qe-tg-packs { margin: 6px 0; }
+.qe-settings-view .qe-tg-packs:empty { margin: 0; }
+.qe-settings-view .qe-tg-packs + setting-item { margin-top: 6px; }
+.qe-settings-view .qe-tg-pack-label { display: flex; align-items: flex-start; gap: 8px; min-width: 0; overflow-wrap: anywhere; }
+.qe-settings-view .qe-tg-pack-label input { margin-top: 2px; }
+.qe-settings-view .qe-tg-pack-label > span { min-width: 0; }
+.qe-settings-view .qe-tg-settings .qe-tg-group { width: 145px; }
+.qe-settings-view .qe-tg-settings .qe-tg-primary {
+  border-color: var(--ll-brand, var(--brand_standard, #1d9bf0)); font-weight: 600;
+}
+
 
 .qe-settings-view { box-sizing: border-box; padding: 8px 26px 28px; }
 .qe-settings-view::before { content: none; }

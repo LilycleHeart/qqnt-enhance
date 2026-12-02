@@ -16,15 +16,18 @@
 //   [x] hookWindow 监听器累积修复（R1）
 //   [x] M5 防撤回异步重写：对齐上游 b226822 的 handle()/restoreOne/collectMessageRecords/预取，
 //       兜底（50ms×11 重试、500ms 硬超时、recentFetches 5s 去重、MAX_RECORDS=1000）原样保留
-const BUILD = '1.3.0+snowlora.2';
+const BUILD = '1.4.0+snowlora.1';
 const require = process.getBuiltinModule('module').createRequire(snowlora.script);
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
-const { app, BrowserWindow, ipcMain, shell, dialog } = require('electron');
+const { app, BrowserWindow, ipcMain, shell, dialog, safeStorage } = require('electron');
+const { createCloudSync, normalizeRepo, normalizeBranch, normalizeSubPath, normalizeProxy, normalizeOrder,
+  safePath, inside, writeAtomic, validSegment, IMG_EXT, MAX_DEPTH } = require('./cloud-sync.js');
 
 const SLUG = 'qq-enhance';
 const root = path.dirname(snowlora.script);
+const { createTgSync, parsePackBatch } = require(path.join(root, 'tg-sync.js'));
 const DATA = path.join(app.getPath('userData'), 'snowlora', SLUG);
 const LEGACY_DATA = path.join(process.env.APPDATA || '', 'LiteLoaderQQNT', 'data', SLUG);
 const LEGACY_STICKERS = path.join(LEGACY_DATA, 'stickers');
@@ -32,6 +35,7 @@ const AR_DIR = path.join(DATA, 'anti-recall');
 const MSG_DIR = path.join(AR_DIR, 'messages');
 const RECALLED_FILE = path.join(AR_DIR, 'recalled.json');
 const CONFIG_FILE = path.join(DATA, 'config.json');
+const STICKER_META_FILE = path.join(DATA, 'sticker-meta.json');
 const LOG = path.join(DATA, 'plugin.log');
 const RENDERER_FILE = path.join(root, 'renderer.js');
 
@@ -48,6 +52,14 @@ const DEFAULTS = {
   showEmojiSearch: true,
   showEmojiDefault: true,
   showEmojiFav: true,
+  cloudRepo: '',
+  cloudBranch: 'main',
+  cloudPath: '',
+  cloudProxy: '',
+  cloudAutoPull: false,
+  cloudMirrorDelete: false,
+  tgProxy: '',
+  tgAutoPush: true,
 };
 
 fs.mkdirSync(MSG_DIR, { recursive: true });
@@ -95,7 +107,10 @@ function safeJson(value) {
 /* ---------- 设置 ---------- */
 let config = Object.assign({}, DEFAULTS);
 try {
-  config = Object.assign({}, DEFAULTS, JSON.parse(fs.readFileSync(CONFIG_FILE, 'utf8')) || {});
+  const stored = JSON.parse(fs.readFileSync(CONFIG_FILE, 'utf8')) || {};
+  for (const key of Object.keys(DEFAULTS)) {
+    if (typeof stored[key] === typeof DEFAULTS[key]) config[key] = stored[key];
+  }
 } catch (e) {}
 function saveConfig() {
   try {
@@ -593,23 +608,57 @@ function bridgeBootstrap() {
   return `(() => {
   if (window.__qqeBridge) return;
   const TOKEN = ${JSON.stringify(TOKEN)};
+  const configKeys = new Set(${JSON.stringify(Object.keys(DEFAULTS))});
   const pending = new Map();
+  const cloudTokens = new Map();
+  const tgTokens = new Map();
+  const longRequests = new Map([
+    ...['cloudPull', 'cloudPush', 'stickerSaveFromMsg'].map(method => [method, 1800000]),
+    ['cloudTest', 600000],
+    ...['tgTest', 'tgAddPack', 'tgSyncPacks'].map(method => [method, 900000])
+  ]);
   let seq = 0;
   const send = console.debug.bind(console);
   function request(method, args) {
     return new Promise((resolve, reject) => {
       const id = ++seq;
-      const timer = setTimeout(() => { pending.delete(id); reject(new Error('QQ 增强宿主响应超时：' + method)); }, 60000);
+      const timer = setTimeout(() => {
+        pending.delete(id);
+        cloudTokens.delete(id);
+        tgTokens.delete(id);
+        reject(new Error('QQ 增强宿主响应超时：' + method));
+      }, longRequests.get(method) || 60000);
       pending.set(id, { resolve, reject, timer });
+      // 宿主用 executeJavaScript 取一次性输入，避免 Token 经过 console 通道。
+      if (method === 'cloudSetToken') {
+        cloudTokens.set(id, args[0]);
+        args = [];
+      }
+      if (method === 'tgSetToken') {
+        tgTokens.set(id, args[0]);
+        args = [];
+      }
       send(TOKEN + JSON.stringify({ id: id, method: method, args: args || [] }));
     });
   }
   const events = Object.create(null);
   window.__qqeBridge = {
+    takeCloudToken(id) {
+      const token = cloudTokens.get(id);
+      cloudTokens.delete(id);
+      return token;
+    },
+    takeTgToken(id) {
+      const token = tgTokens.get(id);
+      tgTokens.delete(id);
+      return token;
+    },
     resolve(id, payload) {
       const task = pending.get(id);
       if (!task) return;
       pending.delete(id);
+      cloudTokens.delete(id);
+      tgTokens.delete(id);
       clearTimeout(task.timer);
       if (payload && payload.error) task.reject(new Error(payload.error));
       else task.resolve(payload ? payload.result : undefined);
@@ -623,7 +672,9 @@ function bridgeBootstrap() {
   function on(name, cb) { (events[name] || (events[name] = [])).push(cb); }
   window.qq_enhance = {
     getConfig: () => request('getConfig'),
-    setConfig: patch => request('setConfig', [patch]),
+    setConfig: patch => request('setConfig', [Object.fromEntries(
+      Object.entries(patch || {}).filter(([key]) => configKeys.has(key))
+    )]),
     onConfigChanged: cb => on('configChanged', cb),
     recalledList: () => request('recalledList'),
     onRecalled: cb => on('recalled', cb),
@@ -636,7 +687,23 @@ function bridgeBootstrap() {
     stickerFav: (file, on) => request('stickerFav', [file, on]),
     stickerSend: (peer, file, hint) => request('stickerSend', [peer, file, hint]),
     stickerOpenDir: () => request('stickerOpenDir'),
-    stickerPickDir: () => request('stickerPickDir')
+    stickerPickDir: () => request('stickerPickDir'),
+    stickerSetOrder: order => request('stickerSetOrder', [order]),
+    stickerSaveFromMsg: payload => request('stickerSaveFromMsg', [payload]),
+    cloudStatus: () => request('cloudStatus'),
+    cloudSetToken: token => request('cloudSetToken', [token]),
+    cloudTest: overrides => request('cloudTest', [overrides]),
+    cloudPull: opts => request('cloudPull', [opts]),
+    cloudPush: opts => request('cloudPush', [opts]),
+    onCloudProgress: cb => on('cloudSyncProgress', cb),
+    tgStatus: () => request('tgStatus'),
+    tgSetToken: token => request('tgSetToken', [token]),
+    tgTest: () => request('tgTest'),
+    tgAddPack: pack => request('tgAddPack', [{ input: pack?.input, group: pack?.group }]),
+    tgUpdatePack: (name, patch) => request('tgUpdatePack', [name, patch]),
+    tgRemovePack: name => request('tgRemovePack', [name]),
+    tgSyncPacks: opts => request('tgSyncPacks', [{ names: opts?.names, autoPush: opts?.autoPush }]),
+    onTgProgress: cb => on('tgSyncProgress', cb)
   };
 })();`;
 }
@@ -719,12 +786,16 @@ function hookWindow(window) {
       if (message.length > 4 * 1024 * 1024) return;
       const req = JSON.parse(message.slice(TOKEN.length));
       if (!Number.isSafeInteger(req.id) || !req.id || !Object.hasOwn(methods, req.method)) return;
-      log('bridge ' + req.method);
-      Promise.resolve(methods[req.method](req.args || [], wc))
+      if (!/^(?:cloud|tg|stickerSetOrder|stickerSaveFromMsg)/.test(req.method)) log('bridge ' + req.method);
+      const takeToken = { cloudSetToken: 'takeCloudToken', tgSetToken: 'takeTgToken' }[req.method];
+      const args = takeToken
+        ? wc.executeJavaScript('window.__qqeBridge?.' + takeToken + '(' + req.id + ')').then(token => [token], () => [])
+        : Promise.resolve(Array.isArray(req.args) ? req.args : []);
+      args.then(values => methods[req.method](values, wc))
         .then(result => reply(wc, req.id, result))
         .catch(e => reply(wc, req.id, null, (e && e.message) || String(e)));
     } catch (e) {
-      log('bridge parse failed: ' + e.message);
+      log('bridge parse failed');
     }
   });
   wc.once('destroyed', () => {
@@ -741,8 +812,10 @@ function hookWindow(window) {
 const DEFAULT_STICKER_DIR = fs.existsSync(LEGACY_STICKERS) ? LEGACY_STICKERS : path.join(DATA, 'stickers');
 const FAV_FILE = path.join(DATA, 'sticker-favs.json');
 const STICKER_CACHE = path.join(DATA, 'sticker-cache');
-const IMG_EXT = new Set(['png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp']);
 const MAX_PER_GROUP = 2000;
+const cloudSync = createCloudSync({ dataDir: DATA, safeStorage, log });
+const tgSync = createTgSync({ dataDir: DATA, safeStorage, log });
+let tgCloudProgress = null;
 
 function stickerRoot() {
   const dir = (config.stickerDir || '').trim();
@@ -753,16 +826,30 @@ try {
 } catch (e) {}
 
 let favs = [];
+let groupOrder = [];
+let orderPersisted = false;
 try {
   favs = JSON.parse(fs.readFileSync(FAV_FILE, 'utf8')).filter(x => typeof x === 'string');
 } catch (e) {
   favs = [];
 }
+try {
+  groupOrder = normalizeOrder(JSON.parse(fs.readFileSync(STICKER_META_FILE, 'utf8')).groupOrder);
+  orderPersisted = true;
+} catch (_) {}
+function saveOrder(order) {
+  const next = normalizeOrder(order);
+  writeAtomic(fs, STICKER_META_FILE, JSON.stringify({ groupOrder: next }));
+  groupOrder = next;
+  orderPersisted = true;
+}
 function saveFavs() {
   try {
-    fs.writeFileSync(FAV_FILE, JSON.stringify(favs));
+    writeAtomic(fs, FAV_FILE, JSON.stringify(favs));
+    return true;
   } catch (e) {
-    log('save favs failed: ' + e.message);
+    log('save favs failed');
+    return false;
   }
 }
 const extOf = p => path.extname(p).slice(1).toLowerCase();
@@ -793,13 +880,15 @@ function listStickers() {
     ents = fs.readdirSync(rootDir, { withFileTypes: true });
   } catch (e) {}
   const loose = ents.filter(e => e.isFile() && IMG_EXT.has(extOf(e.name))).map(e => path.join(rootDir, e.name)).sort(byName);
-  for (const e of ents.filter(e => e.isDirectory() && !e.name.startsWith('.')).sort((a, b) => byName(a.name, b.name))) {
-    const files = collectImages(path.join(rootDir, e.name), [], 4);
+  const directories = ents.filter(e => e.isDirectory() && !e.name.startsWith('.')).sort((a, b) => byName(a.name, b.name));
+  for (const e of directories) {
+    const files = collectImages(path.join(rootDir, e.name), [], MAX_DEPTH - 1);
     if (files.length) groups.push({ name: e.name, files });
   }
-  if (loose.length) groups.push({ name: '未分组', files: loose.slice(0, MAX_PER_GROUP) });
+  if (loose.length) groups.push({ name: '未分组', isRoot: true, files: loose.slice(0, MAX_PER_GROUP) });
   const existing = favs.filter(f => fs.existsSync(f));
-  return { root: rootDir, groups, favs: existing, isDefault: !config.stickerDir };
+  return { root: rootDir, groups, groupNames: directories.map(e => e.name), favs: existing,
+    order: groupOrder, orderPersisted, isDefault: !config.stickerDir };
 }
 
 function insideRoot(p) {
@@ -843,16 +932,259 @@ function imageSize(buf) {
   return null;
 }
 
+/* ---------- 表情云端同步 ---------- */
+const CLOUD_FIELDS = {
+  cloudRepo: normalizeRepo, cloudBranch: normalizeBranch, cloudPath: normalizeSubPath, cloudProxy: normalizeProxy,
+};
+
+function normalizeCloudFields(next, patch) {
+  for (const [key, normalize] of Object.entries(CLOUD_FIELDS)) {
+    if (typeof patch?.[key] === 'string') next[key] = normalize(patch[key]);
+  }
+  return next;
+}
+
+function cloudContext(silent = false) {
+  const rootDir = stickerRoot();
+  return {
+    stickerRoot: rootDir,
+    isCurrent: () => stickerRoot() === rootDir,
+    getMeta: () => ({ favs, groupOrder, orderPersisted, tgPacks: tgSync.getCloudPacks() }),
+    setTgPacks: packs => tgSync.setCloudPacks(packs),
+    setMeta(next) {
+      const previous = favs;
+      favs = next.favs;
+      if (!saveFavs()) {
+        favs = previous;
+        throw new Error('无法保存表情收藏');
+      }
+      try { saveOrder(next.groupOrder); } catch (e) {
+        favs = previous;
+        saveFavs();
+        throw e;
+      }
+    },
+    onProgress: silent ? undefined : event => broadcastEvent('cloudSyncProgress', event),
+  };
+}
+
+async function pullCloud(silent = false) {
+  if (tgSync.isBusy()) return { ok: false, error: '正在同步 Telegram 贴纸包，请稍候再从 GitHub 拉取' };
+  const result = await cloudSync.pullFromCloud(config, cloudContext(silent));
+  if (result.added || result.updated || result.deleted || result.metaSynced || (!result.ok && !silent)) {
+    broadcastEvent('configChanged', config);
+  }
+  return result;
+}
+
+async function syncTelegram(opts) {
+  if (cloudSync.isBusy()) return { ok: false, error: '正在进行 GitHub 同步，请稍候' };
+  const rootDir = stickerRoot();
+  const onProgress = event => broadcastEvent('tgSyncProgress', event);
+  const result = await tgSync.syncPacks(config, {
+    names: opts?.names, stickerRoot: rootDir, isCurrent: () => stickerRoot() === rootDir, onProgress,
+  });
+  if (!result.added) return result;
+  broadcastEvent('configChanged', config);
+  const autoPush = typeof opts?.autoPush === 'boolean' ? opts.autoPush : config.tgAutoPush;
+  if (autoPush && config.cloudRepo && cloudSync.hasToken() && stickerRoot() === rootDir) {
+    tgCloudProgress = { action: 'sync', stage: 'cloud', pack: '', current: 0, total: 0, message: '正在保存 Telegram 贴纸到 GitHub…' };
+    onProgress(tgCloudProgress);
+    try {
+      result.cloud = await cloudSync.pushToCloud(config, cloudContext());
+    } catch (_) {
+      result.cloud = { ok: false, error: 'GitHub 上传失败，请检查云端同步设置' };
+    } finally {
+      tgCloudProgress = null;
+      onProgress({ action: 'sync', stage: 'done', pack: '', current: 0, total: 0,
+        message: result.summary + '。' + (result.cloud.summary || result.cloud.error) });
+    }
+  }
+  return result;
+}
+
+/* ---------- 聊天图片加入本地表情 ---------- */
+function magicExtension(buf) {
+  if (buf.length >= 8 && buf.subarray(0, 8).equals(Buffer.from('89504e470d0a1a0a', 'hex'))) return 'png';
+  if (buf.length >= 6 && ['GIF87a', 'GIF89a'].includes(buf.toString('ascii', 0, 6))) return 'gif';
+  if (buf.length >= 3 && buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) return 'jpg';
+  if (buf.length >= 16 && buf.toString('ascii', 0, 4) === 'RIFF' && buf.toString('ascii', 8, 12) === 'WEBP' &&
+      ['VP8 ', 'VP8L', 'VP8X'].includes(buf.toString('ascii', 12, 16))) return 'webp';
+  if (buf.length >= 14 && buf[0] === 0x42 && buf[1] === 0x4d) return 'bmp';
+  return '';
+}
+
+function mediaPath(value) {
+  if (typeof value !== 'string' || !value || value.length > 4096) return '';
+  let file = value;
+  if (/^(?:appimg|file):\/\//i.test(file)) {
+    try { file = decodeURIComponent(file.replace(/^(?:appimg|file):\/\//i, '').split(/[?#]/, 1)[0]); }
+    catch (_) { return ''; }
+    if (/^\/+[a-z]:[\\/]/i.test(file)) file = file.replace(/^\/+/, '');
+    if (!/^(?:[a-z]:[\\/]|\/)/i.test(file)) return '';
+  }
+  if (!path.isAbsolute(file) || /[\x00-\x1f\x7f:]/.test(file.replace(/^[a-z]:/i, ''))) return '';
+  return path.resolve(file);
+}
+
+function candidateRoots() {
+  const roots = [];
+  for (const kind of ['userData', 'temp', 'documents']) {
+    try {
+      const dir = app.getPath(kind);
+      if (dir) roots.push(kind === 'documents' ? path.join(dir, 'Tencent Files') : dir);
+    } catch (_) {}
+  }
+  for (const base of [process.env.APPDATA, process.env.LOCALAPPDATA]) {
+    if (!base) continue;
+    for (const folder of ['QQ', 'QQNT', 'QQTempSys']) roots.push(path.join(base, 'Tencent', folder));
+  }
+  return roots.flatMap(dir => {
+    try { return [fs.realpathSync(dir)]; } catch (_) { return []; }
+  });
+}
+
+function readMedia(paths, roots) {
+  for (const value of paths) {
+    const file = mediaPath(value);
+    if (!file) continue;
+    try {
+      const real = fs.realpathSync(file);
+      if (roots && !roots.some(dir => inside(dir, real))) continue;
+      if (!fs.statSync(real).isFile()) continue;
+      const buffer = fs.readFileSync(real);
+      const ext = magicExtension(buffer);
+      if (ext) return { buffer, ext };
+    } catch (_) {}
+  }
+  return null;
+}
+
+function thumbsOf(pic) {
+  const entries = pic?.thumbPath instanceof Map ? [...pic.thumbPath] : Object.entries(pic?.thumbPath || {});
+  return entries.sort(([a], [b]) => (Number(b) || 0) - (Number(a) || 0)).map(([, file]) => file);
+}
+
+function pictureOf(record, payload, paths) {
+  const pictures = Array.isArray(record?.elements) ? record.elements.filter(element => element?.picElement) : [];
+  if (payload.elementId) return pictures.find(el => String(el.elementId) === String(payload.elementId));
+  if (payload.md5HexStr) {
+    const matches = pictures.filter(el => String(el.picElement.md5HexStr).toLowerCase() === String(payload.md5HexStr).toLowerCase());
+    if (matches.length === 1) return matches[0];
+  }
+  const keys = new Set(paths.map(mediaPath).filter(Boolean).map(file => file.toLowerCase()));
+  const matches = pictures.filter(({ picElement: pic }) =>
+    [pic.sourcePath, ...thumbsOf(pic)].some(file => keys.has(mediaPath(file).toLowerCase())));
+  return matches.length === 1 ? matches[0] : pictures.length === 1 ? pictures[0] : null;
+}
+
+async function messageImage(payload, wc) {
+  const paths = Array.isArray(payload.candidatePaths) ? payload.candidatePaths.slice(0, 12) : [];
+  const roots = candidateRoots();
+  const msgId = typeof payload.msgId === 'string' && /^\d{1,32}$/.test(payload.msgId) ? payload.msgId : '';
+  let record = msgId && lookup(msgId);
+  let element = pictureOf(record, payload, paths);
+  const chatType = Number(record?.chatType ?? payload.chatType);
+  const peerUid = String(record?.peerUid ?? payload.peerUid ?? '');
+  const guildId = String(record?.guildId ?? payload.guildId ?? '');
+  const canFetch = isAlive(wc) && msgId && Number.isInteger(chatType) && chatType > 0 &&
+    /^[\w-]{1,128}$/.test(peerUid) && /^[\w-]{0,128}$/.test(guildId);
+  if (!element && canFetch) {
+    try {
+      const result = await invokeNT(wc.id, 'nodeIKernelMsgService/getMsgsByMsgId', [
+        { peer: { chatType, peerUid, guildId }, msgIds: [msgId] }, null,
+      ]);
+      record = collectMessageRecords(result, [], new WeakSet(), 0).find(item => String(item.msgId) === msgId);
+      if (record) remember(record);
+      element = pictureOf(record, payload, paths);
+    } catch (_) {}
+  }
+  const pic = element?.picElement;
+  const original = readMedia([pic?.sourcePath]);
+  if (original) return original;
+  const downloadId = String(element?.elementId || '');
+  if (pic && canFetch && /^[\w-]{1,128}$/.test(downloadId)) {
+    try {
+      const result = await invokeNT(wc.id, 'nodeIKernelMsgService/downloadRichMedia', [{
+        fileModelId: '', downSourceType: 1, downloadSourceType: 1, triggerType: 1,
+        msgId, chatType, peerUid, guildId, elementId: downloadId, thumbSize: 0, downloadType: 1, filePath: '',
+      }, null]);
+      const updated = pictureOf(lookup(msgId), payload, paths)?.picElement;
+      const downloaded = readMedia([updated?.sourcePath, pic.sourcePath]) ||
+        readMedia([typeof result === 'string' ? result : result?.filePath], roots);
+      if (downloaded) return downloaded;
+    } catch (_) {}
+  }
+  return readMedia(thumbsOf(pic)) || readMedia(paths, roots);
+}
+
+async function saveStickerFromMsg(payload, wc) {
+  if (!config.stickers) return { error: '本地表情包已关闭' };
+  if (!payload || typeof payload !== 'object') return { error: '未找到要保存的聊天图片' };
+  const requested = typeof payload.newGroup === 'string' ? payload.newGroup.trim() : '';
+  const group = requested || (typeof payload.group === 'string' ? payload.group : '');
+  if ((payload.newGroup && !requested) || (group && (!validSegment(group) || group.startsWith('.') || group.length > 255))) {
+    return { error: '分组名无效，不能以点开头或包含路径分隔符、保留字符' };
+  }
+  const rootDir = stickerRoot();
+  let image;
+  try { image = await messageImage(payload, wc); } catch (_) {}
+  if (!image) return { error: '找不到本地图片缓存，请先点开大图加载后再试' };
+  if (rootDir !== stickerRoot()) return { error: '本地表情目录已更换，请重新保存' };
+  let result;
+  try {
+    const dir = group ? safePath(rootDir, group) : rootDir;
+    fs.mkdirSync(dir, { recursive: true });
+    const md5Of = buf => crypto.createHash('md5').update(buf).digest('hex');
+    const md5 = md5Of(image.buffer);
+    const existing = fs.readdirSync(dir, { withFileTypes: true }).find(entry => {
+      if (!entry.isFile() || !IMG_EXT.has(extOf(entry.name))) return false;
+      const file = path.join(dir, entry.name);
+      try { return fs.statSync(file).size === image.buffer.length && md5Of(fs.readFileSync(file)) === md5; }
+      catch (_) { return false; }
+    });
+    const destination = name => safePath(rootDir, group ? group + '/' + name : name);
+    let file = existing ? destination(existing.name) : destination(md5.slice(0, 12) + '.' + image.ext);
+    if (!existing) {
+      let index = 0;
+      while (fs.existsSync(file)) {
+        const suffix = md5.slice(12, 18) + (index ? '-' + index : '');
+        file = destination(md5.slice(0, 12) + '-' + suffix + '.' + image.ext);
+        index++;
+      }
+      writeAtomic(fs, file, image.buffer);
+    }
+    result = { ok: true, duplicate: !!existing, file, group };
+    if (payload.fav === true && !favs.includes(file)) {
+      const previous = favs;
+      favs = [file, ...favs];
+      if (!saveFavs()) {
+        favs = previous;
+        result.warning = '表情已保存，收藏写入失败';
+      }
+    }
+  } catch (_) {
+    return { error: '无法保存表情，请检查分组路径和文件夹权限' };
+  }
+  broadcastEvent('configChanged', config);
+  if (payload.autoPush === true && config.cloudRepo && cloudSync.hasToken()) {
+    result.cloud = await cloudSync.pushToCloud(config, cloudContext());
+  }
+  return result;
+}
+
 /* ---------- 桥接方法 ---------- */
 const methods = {
   getConfig: () => config,
   setConfig: ([patch]) => {
     const next = Object.assign({}, config);
     for (const k of Object.keys(DEFAULTS)) if (patch && typeof patch[k] === typeof DEFAULTS[k]) next[k] = patch[k];
+    normalizeCloudFields(next, patch);
+    if (typeof patch?.tgProxy === 'string') next.tgProxy = normalizeProxy(patch.tgProxy);
     config = next;
     saveConfig();
     broadcastEvent('configChanged', config);
-    log('config ' + JSON.stringify(config));
+    log('config updated');
     return config;
   },
   recalledList: () => Object.fromEntries(recalled),
@@ -939,6 +1271,64 @@ const methods = {
     }
   },
   stickerList: () => listStickers(),
+  stickerSetOrder: ([order]) => {
+    if (!Array.isArray(order)) return groupOrder;
+    if (!orderPersisted || JSON.stringify(normalizeOrder(order)) !== JSON.stringify(groupOrder)) {
+      saveOrder(order);
+      broadcastEvent('configChanged', config);
+    }
+    return groupOrder;
+  },
+  stickerSaveFromMsg: ([payload], wc) => saveStickerFromMsg(payload, wc),
+  cloudStatus: () => ({
+    ...cloudSync.getTokenStatus(), configured: !!config.cloudRepo, state: cloudSync.getState(),
+    busy: cloudSync.isBusy(), progress: cloudSync.getProgress(),
+  }),
+  cloudSetToken: ([token]) => {
+    if (typeof token !== 'string') throw new Error('无法读取 GitHub Token 输入');
+    return cloudSync.setToken(token);
+  },
+  cloudTest: ([overrides]) => cloudSync.testConnection(
+    Object.assign({}, config, Object.fromEntries(Object.keys(CLOUD_FIELDS)
+      .filter(key => typeof overrides?.[key] === 'string').map(key => [key, overrides[key]]))),
+    cloudContext(),
+  ),
+  cloudPull: () => pullCloud(),
+  cloudPush: () => cloudSync.pushToCloud(config, cloudContext()),
+  tgStatus: async () => {
+    const tools = await tgSync.checkTools();
+    return {
+      ...tgSync.getTokenStatus(), tools, packs: tgSync.listPacks(), state: tgSync.getState(),
+      busy: tgSync.isBusy() || !!tgCloudProgress, progress: tgSync.getProgress() || tgCloudProgress,
+      cloudConfigured: !!config.cloudRepo && cloudSync.hasToken(),
+    };
+  },
+  tgSetToken: ([token]) => tgSync.setToken(token),
+  tgTest: () => tgSync.testConnection(config),
+  tgAddPack: async ([pack]) => {
+    const names = parsePackBatch(pack?.input);
+    if (!names.length) throw new Error('请填写 Telegram 贴纸包链接或短名');
+    const added = [];
+    const failed = [];
+    for (const input of names) {
+      try { added.push(await tgSync.addPack(config, { input, group: pack.group })); }
+      catch (error) { failed.push({ name: input, reason: error.message }); }
+    }
+    if (!added.length) throw new Error(failed[0].reason);
+    broadcastEvent('configChanged', config);
+    return names.length === 1 ? added[0] : { added, failed };
+  },
+  tgUpdatePack: ([name, patch]) => {
+    const updated = tgSync.updatePack(name, patch);
+    broadcastEvent('configChanged', config);
+    return updated;
+  },
+  tgRemovePack: ([name]) => {
+    const remaining = tgSync.removePack(name);
+    broadcastEvent('configChanged', config);
+    return remaining;
+  },
+  tgSyncPacks: ([opts]) => syncTelegram(opts),
   stickerFav: ([p, on]) => {
     if (typeof p !== 'string') return favs;
     favs = favs.filter(x => x !== p);
@@ -1059,7 +1449,14 @@ async function init() {
       log('hook existing failed: ' + e.message);
     }
   }
-  log('main loaded | build=' + BUILD + ' | qqnt=' + process.versions.qqnt + ' recalled=' + recalled.size + ' config=' + JSON.stringify(config));
+  log('main loaded | build=' + BUILD + ' | qqnt=' + process.versions.qqnt + ' recalled=' + recalled.size);
+  if (config.stickers && config.cloudAutoPull && config.cloudRepo && cloudSync.hasToken()) {
+    setTimeout(async () => {
+      if (!config.stickers || !config.cloudAutoPull || !config.cloudRepo || !cloudSync.hasToken()) return;
+      const result = await pullCloud(true);
+      if (!result.ok) log('云端自动拉取失败：' + result.error);
+    }, 4000).unref?.();
+  }
 }
 
 if (!globalThis.__qqEnhanceMain) {
