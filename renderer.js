@@ -40,7 +40,7 @@ const CSS = `
 #qe-sticker-view.is-open { display: flex; }
 #qe-sticker-view .qe-sp-grid {
   flex: 1; overflow-y: auto; padding: 4px 8px 8px; display: grid; align-content: start;
-  grid-template-columns: repeat(auto-fill, minmax(68px, 1fr)); grid-auto-rows: 68px; gap: 4px;
+  grid-template-columns: repeat(auto-fill, minmax(68px, 1fr)); grid-auto-rows: auto; gap: 4px;
 }
 #qe-sticker-view .qe-sp-cell {
   position: relative; height: 68px; min-width: 0; padding: 6px; box-sizing: border-box; border-radius: 8px; cursor: pointer;
@@ -49,6 +49,22 @@ const CSS = `
 #qe-sticker-view .qe-sp-cell:hover { background: var(--overlay_hover, rgba(127,127,127,.14)); }
 /* 格子定死 68px、图片铺满格子再 contain：大图不会撑开格子叠到一起 */
 #qe-sticker-view .qe-sp-cell img { display: block !important; width: 100% !important; height: 100% !important; max-width: none !important; max-height: none !important; object-fit: contain !important; pointer-events: none; }
+#qe-sticker-preview {
+  position: fixed; z-index: 4600; pointer-events: none; box-sizing: border-box;
+  display: flex; flex-direction: column; gap: 4px; padding: 6px; overflow: hidden;
+  border: 1px solid rgba(127,127,127,.22); border-radius: 12px;
+  color: var(--ll-on-glass, var(--text_primary, CanvasText)); background: var(--ll-float-bg, var(--bg_top_light, Canvas));
+  backdrop-filter: blur(20px); box-shadow: var(--ll-float-shadow, 0 6px 24px rgba(0,0,0,.22));
+}
+#qe-sticker-preview[hidden] { display: none; }
+#qe-sticker-preview .qe-sp-preview-media {
+  min-height: 0; overflow: hidden; border-radius: 7px; background: rgba(127,127,127,.14);
+}
+#qe-sticker-preview img { display: block; width: 100%; height: 100%; object-fit: contain; }
+#qe-sticker-preview .qe-sp-preview-name {
+  flex: 0 0 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  text-align: center; font-size: 12px; line-height: 16px;
+}
 #qe-sticker-view .qe-sp-star {
   position: absolute; top: 3px; right: 3px; width: 20px; height: 20px; border-radius: 6px;
   display: none; align-items: center; justify-content: center;
@@ -147,6 +163,8 @@ function installStickers(api, getConfig, toast) {
     let favSet = new Set();
     let tab = localStorage.getItem(TAB_KEY) || FAV;
     let view = null, grid = null, tabsEl = null;
+    let preview, previewMedia, previewImage, previewName, previewCell = null;
+    let previewTimer = 0;
     let active = false;          // 本地表情页是否打开
     // 上次关面板时停在本地表情页：下次打开直接回到这里。存进 localStorage，刷新/重启也记得
     let lastOursVal = localStorage.getItem(LAST_KEY) === "1";
@@ -277,6 +295,130 @@ function installStickers(api, getConfig, toast) {
         }
     }
 
+    function hidePreview() {
+        clearTimeout(previewTimer);
+        previewTimer = 0;
+        previewCell = null;
+        if (!preview || preview.hidden) return;
+        preview.hidden = true;
+        delete previewImage.dataset.path;
+        previewImage.removeAttribute("src");
+    }
+
+    function placePreview() {
+        if (!previewCell || preview.hidden) return;
+        const gap = 8, inset = 8;
+        const vw = document.documentElement.clientWidth, vh = document.documentElement.clientHeight;
+        const maxWidth = vw - 2 * inset, maxHeight = vh - 2 * inset;
+        const cell = previewCell.getBoundingClientRect();
+        preview.style.maxWidth = "";
+        preview.style.maxHeight = "";
+        const preferred = preview.getBoundingClientRect();
+        if (!preferred.width || !preferred.height) return;
+        const spaces = [
+            { side: "above", width: maxWidth, height: Math.min(maxHeight, cell.top - gap - inset) },
+            { side: "below", width: maxWidth, height: Math.min(maxHeight, vh - inset - cell.bottom - gap) },
+            { side: "right", width: Math.min(maxWidth, vw - inset - cell.right - gap), height: maxHeight },
+            { side: "left", width: Math.min(maxWidth, cell.left - gap - inset), height: maxHeight },
+        ];
+        // 横竖都放不下原尺寸时，选能保留最多画面的方向，再缩小卡片。
+        const fit = space => space.width < 32 || space.height < 36
+            ? 0 : Math.min(1, space.width / preferred.width, space.height / preferred.height);
+        const space = spaces.reduce((best, next) => fit(next) > fit(best) ? next : best);
+        const scale = fit(space);
+        preview.style.visibility = scale > 0 ? "" : "hidden";
+        if (!scale) return;
+        const width = Math.floor(Math.min(space.width, preferred.width, Math.max(32, preferred.width * scale)));
+        const height = Math.floor(Math.min(space.height, preferred.height, Math.max(36, preferred.height * scale)));
+        preview.style.maxWidth = width + "px";
+        preview.style.maxHeight = height + "px";
+        const clamp = (n, max) => Math.max(inset, Math.min(n, max));
+        let left = cell.left + (cell.width - width) / 2;
+        let top = cell.top + (cell.height - height) / 2;
+        if (space.side === "above") top = cell.top - height - gap;
+        if (space.side === "below") top = cell.bottom + gap;
+        if (space.side === "left") left = cell.left - width - gap;
+        if (space.side === "right") left = cell.right + gap;
+        preview.style.left = clamp(left, vw - inset - width) + "px";
+        preview.style.top = clamp(top, vh - inset - height) + "px";
+    }
+
+    function sizePreview() {
+        if (!previewCell || preview.hidden) return;
+        const loaded = previewImage.dataset.path === previewCell.dataset.path && previewImage.complete && previewImage.naturalWidth > 0;
+        const img = loaded ? previewImage : previewCell.firstElementChild;
+        const width = (img && img.naturalWidth) || 144, height = (img && img.naturalHeight) || 144;
+        const longest = Math.max(width, height);
+        const scale = Math.min(200 / longest, Math.max(1, Math.min(3, 112 / longest)));
+        const mediaWidth = Math.max(1, Math.round(width * scale));
+        const mediaHeight = Math.max(1, Math.round(height * scale));
+        preview.style.width = Math.max(110, mediaWidth + 14) + "px";
+        previewMedia.style.height = mediaHeight + "px";
+        placePreview();
+    }
+
+    function showPreview() {
+        previewTimer = 0;
+        if (!active || document.hidden || !grid.contains(previewCell)) { hidePreview(); return; }
+        const path = previewCell.dataset.path || "";
+        previewName.textContent = previewCell.dataset.name || "";
+        preview.hidden = false;
+        if (previewImage.dataset.path !== path) {
+            previewImage.dataset.path = path;
+            previewImage.style.visibility = "hidden";
+            previewImage.src = appimg(path);
+        }
+        if (previewImage.complete && previewImage.naturalWidth > 0) {
+            previewImage.style.visibility = "";
+        }
+        sizePreview();
+    }
+
+    function buildPreview() {
+        preview = document.createElement("div");
+        preview.id = "qe-sticker-preview";
+        preview.hidden = true;
+        preview.setAttribute("aria-hidden", "true");
+        preview.innerHTML = '<div class="qe-sp-preview-media"><img alt="" draggable="false"></div><div class="qe-sp-preview-name"></div>';
+        previewMedia = preview.firstElementChild;
+        previewImage = previewMedia.firstElementChild;
+        previewName = preview.lastElementChild;
+        previewImage.addEventListener("load", () => {
+            if (!previewCell || preview.hidden || previewImage.dataset.path !== previewCell.dataset.path) return;
+            previewImage.style.visibility = "";
+            sizePreview();
+        });
+        previewImage.addEventListener("error", () => {
+            if (!previewCell || previewImage.dataset.path !== previewCell.dataset.path) return;
+            hidePreview();
+        });
+        document.body.appendChild(preview);
+
+        grid.addEventListener("mouseover", e => {
+            const cell = e.target.closest(".qe-sp-cell");
+            if (!cell || cell.contains(e.relatedTarget)) return;
+            clearTimeout(previewTimer);
+            if (!preview.hidden && cell === previewCell) { previewTimer = 0; return; }
+            previewCell = cell;
+            if (preview.hidden) previewTimer = setTimeout(showPreview, 180);
+            else showPreview();
+        });
+        grid.addEventListener("mouseout", e => {
+            const cell = e.target.closest(".qe-sp-cell");
+            if (!cell || cell !== previewCell || cell.contains(e.relatedTarget)) return;
+            if (preview.hidden) hidePreview();
+            else {
+                clearTimeout(previewTimer);
+                previewTimer = setTimeout(hidePreview, 80);
+            }
+        });
+        grid.addEventListener("mouseleave", hidePreview);
+        view.addEventListener("mouseleave", hidePreview);
+        addEventListener("blur", hidePreview);
+        addEventListener("resize", placePreview);
+        document.addEventListener("visibilitychange", () => { if (document.hidden) hidePreview(); });
+    }
+
     function build() {
         if (view) return;
         view = document.createElement("div");
@@ -292,12 +434,14 @@ function installStickers(api, getConfig, toast) {
         grid = view.querySelector(".qe-sp-grid");
         tabsEl = view.querySelector(".qe-sp-tabs");
         document.body.appendChild(view);
+        buildPreview();
         updateCloudButtons();
 
         // 面板外点击会让 QQ 收起表情面板；内容层不在面板 DOM 里，得挡住 mousedown，免得 QQ 以为点到了外面
         view.addEventListener("mousedown", e => e.stopPropagation());
         view.addEventListener("click", e => {
             e.stopPropagation();
+            hidePreview();
             const act = e.target.closest("[data-act]");
             if (act) {
                 if (act.dataset.act === "back") { setLast(false); deactivate(); }
@@ -361,6 +505,7 @@ function installStickers(api, getConfig, toast) {
         view.addEventListener("contextmenu", e => {
             e.preventDefault();
             e.stopPropagation();
+            hidePreview();
             const cell = e.target.closest(".qe-sp-cell");
             if (cell) toggleFav(cell.dataset.path);
         });
@@ -368,6 +513,7 @@ function installStickers(api, getConfig, toast) {
         // 本地表情页里的滚动在 window 捕获阶段就截住，不让 QQ 看到；底栏的滚轮在这里顺手换成横向滚动。
         const guard = e => {
             if (!view || !(e.target instanceof Node) || !view.contains(e.target)) return;
+            hidePreview();
             if (e.type === "wheel" && e.target.closest && e.target.closest(".qe-sp-bar")) {
                 tabsEl.scrollLeft += e.deltaY || e.deltaX;
                 e.preventDefault();
@@ -389,6 +535,7 @@ function installStickers(api, getConfig, toast) {
     }
 
     function closePanel() {
+        hidePreview();
         setLast(true);
         const btn = document.querySelector('.chat-func-bar .icon-item[aria-label="表情"]');
         if (btn) btn.click();
@@ -407,6 +554,7 @@ function installStickers(api, getConfig, toast) {
     }
 
     function render() {
+        hidePreview();
         if (!view) return;
         tabsEl.innerHTML = "";
         const tabs = [{ id: FAV, name: "收藏" }].concat(data.groups.map(g => ({ id: g.name, name: g.name, cover: g.files[0] })));
@@ -456,7 +604,7 @@ function installStickers(api, getConfig, toast) {
             const cell = document.createElement("div");
             cell.className = "qe-sp-cell" + (favSet.has(p) ? " is-fav" : "");
             cell.dataset.path = p;
-            cell.title = p.split(/[\\/]/).pop().replace(/\.[^.]+$/, "");
+            cell.dataset.name = p.split(/[\\/]/).pop().replace(/\.[^.]+$/, "");
             const img = document.createElement("img");
             img.loading = "lazy";
             img.decoding = "async";
@@ -478,11 +626,17 @@ function installStickers(api, getConfig, toast) {
         const sp = stickerPanel();
         if (!sp) return false;
         const r = sp.getBoundingClientRect();
-        view.style.left = Math.round(r.left) + "px";
-        view.style.top = Math.round(r.top) + "px";
-        view.style.width = Math.round(r.width) + "px";
-        view.style.height = Math.round(r.height) + "px";
-        view.style.borderRadius = getComputedStyle(sp.closest(".expression-panel") || sp).borderRadius;
+        const { style } = view;
+        const left = Math.round(r.left) + "px", top = Math.round(r.top) + "px";
+        const width = Math.round(r.width) + "px", height = Math.round(r.height) + "px";
+        if (style.left !== left || style.top !== top || style.width !== width || style.height !== height) {
+            style.left = left;
+            style.top = top;
+            style.width = width;
+            style.height = height;
+            placePreview();
+        }
+        style.borderRadius = getComputedStyle(sp.closest(".expression-panel") || sp).borderRadius;
         return true;
     }
 
@@ -518,6 +672,7 @@ function installStickers(api, getConfig, toast) {
     }
 
     function deactivate() {
+        hidePreview();
         active = false;
         document.body.classList.remove("qe-st-active");
         if (view) view.classList.remove("is-open");
