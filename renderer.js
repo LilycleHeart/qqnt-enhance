@@ -9,7 +9,7 @@
 //   - 点图片直接发送并收起面板；Ctrl/Shift + 点击发送后不收起；右键或右上角星标切换收藏
 //   - 图片用 QQ 自己的 appimg:// 协议读本地文件
 // 表情面板是 Vue 管理的，往里塞的节点会被重渲染清掉：
-//   切换按钮由主循环反复调 ensure() 补回；本地表情页不放进面板，而是挂在 body 上、按面板位置整个盖上去。
+//   切换按钮在面板相关 DOM 更新后补回；本地表情页挂在 body 上、按原生面板位置覆盖。
 
 const ICON = '<svg viewBox="0 0 24 24" width="24" height="24" fill="currentColor"><path d="M22 16V4c0-1.1-.9-2-2-2H8c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2zm-11-4 2.03 2.71L16 11l4 5H8l3-4zM2 6v14c0 1.1.9 2 2 2h14v-2H4V6H2z"/></svg>';
 const STAR = '<svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor"><path d="M12 17.27 18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21z"/></svg>';
@@ -172,6 +172,11 @@ function installStickers(api, getConfig, toast) {
     let panelWasOpen = false;
     let recheck = 0, recheckLeft = 0;
     let raf = 0;
+    let observedPanel = null, panelHasSize = false;
+    let observedAncestors = [];
+    let openChecks = [];
+    let disposed = false;
+    const events = new AbortController();
     let orderWrite = null;
     let reloadNumber = 0;
     let cloudAction = "";
@@ -182,6 +187,71 @@ function installStickers(api, getConfig, toast) {
     style.id = "qq-enhance-sticker-style";
     style.textContent = CSS;
     (document.head || document.documentElement).appendChild(style);
+
+    function stopRecheck() {
+        clearTimeout(recheck);
+        recheck = 0;
+        recheckLeft = 0;
+    }
+
+    function stopOpenChecks() {
+        openChecks.forEach(id => clearTimeout(id));
+        openChecks = [];
+    }
+
+    // QQ 会保留关闭后的面板 DOM。尺寸不足时直接跳过同步测量。
+    const panelObserver = new ResizeObserver(entries => {
+        for (const entry of entries) {
+            if (disposed || entry.target !== observedPanel) continue;
+            const box = entry.borderBoxSize?.[0];
+            const hasSize = (box?.inlineSize ?? entry.contentRect.width) > 100 &&
+                (box?.blockSize ?? entry.contentRect.height) > 100;
+            if (hasSize === panelHasSize) continue;
+            panelHasSize = hasSize;
+            if (!hasSize) stopOpenChecks();
+            recheckLeft = hasSize ? 10 : 0;
+            ensureTab();
+        }
+    });
+
+    // transform 不改变 borderBox，面板及其祖先的开关属性提供一次有限的重新探测机会。
+    const panelAttributes = new MutationObserver(() => {
+        recheckLeft = 10;
+        ensureTab();
+    });
+
+    function observePanel() {
+        const panel = document.querySelector(".chat-input-area .expression-panel .sticker-panel") ||
+            document.querySelector(".expression-panel .sticker-panel");
+        if (panel !== observedPanel) {
+            if (active) { setLast(true); deactivate(); }
+            if (observedPanel) panelObserver.unobserve(observedPanel);
+            observedPanel = panel;
+            panelHasSize = panelWasOpen = false;
+            stopRecheck();
+            if (panel) panelObserver.observe(panel, { box: "border-box" });
+        }
+        const ancestors = [];
+        for (let node = panel; node; node = node.parentElement) ancestors.push(node);
+        if (ancestors.length === observedAncestors.length && ancestors.every((node, i) => node === observedAncestors[i])) return;
+        panelAttributes.disconnect();
+        observedAncestors = ancestors;
+        for (const node of ancestors) panelAttributes.observe(node, {
+            attributes: true, attributeFilter: ["style", "class", "hidden", "aria-hidden", "inert"]
+        });
+    }
+
+    function panelChanged(records) {
+        for (const { target, addedNodes, removedNodes } of records) {
+            if (target.closest?.(".expression-panel")) return true;
+            for (const nodes of [addedNodes, removedNodes]) {
+                for (const node of nodes) {
+                    if (node.matches?.(".expression-panel") || (node.childElementCount && node.querySelector(".expression-panel"))) return true;
+                }
+            }
+        }
+        return false;
+    }
 
     function peerNow() {
         try {
@@ -197,11 +267,10 @@ function installStickers(api, getConfig, toast) {
         return null;
     }
 
-    function stickerPanel() {
-        const sp = document.querySelector(".chat-input-area .expression-panel .sticker-panel") || document.querySelector(".expression-panel .sticker-panel");
-        if (!sp) return null;
-        const r = sp.getBoundingClientRect();
-        return r.width > 100 && r.height > 100 ? sp : null;
+    function panelRect() {
+        if (!panelHasSize || !observedPanel?.isConnected) return null;
+        const r = observedPanel.getBoundingClientRect();
+        return r.width > 100 && r.height > 100 ? r : null;
     }
 
     function loadOrder() {
@@ -235,10 +304,11 @@ function installStickers(api, getConfig, toast) {
     }
 
     async function reload() {
+        if (disposed) return;
         const version = ++reloadNumber;
         let next;
         try { next = await api.stickerList(); } catch (e) { return; }
-        if (version !== reloadNumber || !next) return;
+        if (disposed || version !== reloadNumber || !next) return;
         data = next;
         const local = loadOrder();
         if (!orderWrite && Array.isArray(next.order)) {
@@ -266,6 +336,7 @@ function installStickers(api, getConfig, toast) {
     }
 
     api.onCloudProgress?.(event => {
+        if (disposed) return;
         remoteAction = event.stage === "done" ? "" : event.action;
         updateCloudButtons();
         if (cloudAction === event.action && event.stage !== "done" && event.message && Date.now() - lastProgressToast > 450) {
@@ -414,9 +485,9 @@ function installStickers(api, getConfig, toast) {
         });
         grid.addEventListener("mouseleave", hidePreview);
         view.addEventListener("mouseleave", hidePreview);
-        addEventListener("blur", hidePreview);
-        addEventListener("resize", placePreview);
-        document.addEventListener("visibilitychange", () => { if (document.hidden) hidePreview(); });
+        addEventListener("blur", hidePreview, { signal: events.signal });
+        addEventListener("resize", placePreview, { signal: events.signal });
+        document.addEventListener("visibilitychange", () => { if (document.hidden) hidePreview(); }, { signal: events.signal });
     }
 
     function build() {
@@ -520,8 +591,8 @@ function installStickers(api, getConfig, toast) {
             }
             e.stopPropagation();
         };
-        addEventListener("scroll", guard, true);
-        addEventListener("wheel", guard, { capture: true, passive: false });
+        addEventListener("scroll", guard, { capture: true, signal: events.signal });
+        addEventListener("wheel", guard, { capture: true, passive: false, signal: events.signal });
     }
 
     async function toggleFav(p) {
@@ -623,9 +694,8 @@ function installStickers(api, getConfig, toast) {
 
     // 整个盖住 QQ 的表情面板（内容区 + 分类栏）
     function place() {
-        const sp = stickerPanel();
-        if (!sp) return false;
-        const r = sp.getBoundingClientRect();
+        const r = panelRect();
+        if (!r) return false;
         const { style } = view;
         const left = Math.round(r.left) + "px", top = Math.round(r.top) + "px";
         const width = Math.round(r.width) + "px", height = Math.round(r.height) + "px";
@@ -636,21 +706,21 @@ function installStickers(api, getConfig, toast) {
             style.height = height;
             placePreview();
         }
-        style.borderRadius = getComputedStyle(sp.closest(".expression-panel") || sp).borderRadius;
+        style.borderRadius = getComputedStyle(observedPanel.closest(".expression-panel") || observedPanel).borderRadius;
         return true;
     }
 
     function follow() {
         raf = 0;
         if (!active) return;
-        if (!place()) { setLast(true); deactivate(); return; }
+        if (!place()) { panelWasOpen = false; setLast(true); deactivate(); return; }
         raf = requestAnimationFrame(follow);
     }
 
     function markTab(on) {
-        const tc = document.querySelector(".expression-panel .tabs-container");
+        const tc = observedPanel?.querySelector(".tabs-container");
         if (!tc) return;
-        const mine = document.querySelector(".expression-panel .qe-st-tab");
+        const mine = observedPanel.querySelector(".qe-st-tab");
         if (on) {
             tc.querySelectorAll("." + ACTIVE_CLS).forEach(n => { if (n !== mine) { n.classList.remove(ACTIVE_CLS); n.dataset.qeWasActive = "1"; } });
             if (mine) { mine.classList.add(ACTIVE_CLS); mine.setAttribute("aria-pressed", "true"); }
@@ -672,6 +742,8 @@ function installStickers(api, getConfig, toast) {
     }
 
     function deactivate() {
+        cancelAnimationFrame(raf);
+        raf = 0;
         hidePreview();
         active = false;
         document.body.classList.remove("qe-st-active");
@@ -690,14 +762,16 @@ function installStickers(api, getConfig, toast) {
             return;
         }
         if (active) { setLast(false); deactivate(); }
-    }, true);
-    document.addEventListener("keydown", e => { if (e.key === "Escape" && active) { setLast(true); deactivate(); } }, true);
-    addEventListener("hashchange", () => { if (active) { setLast(true); deactivate(); } });
+    }, { capture: true, signal: events.signal });
+    document.addEventListener("keydown", e => { if (e.key === "Escape" && active) { setLast(true); deactivate(); } }, { capture: true, signal: events.signal });
+    addEventListener("hashchange", () => { if (active) { setLast(true); deactivate(); } }, { signal: events.signal });
     // 点输入框上的「表情」按钮：面板可能只是显示/隐藏，不触发 DOM 增删，主动看几次
     document.addEventListener("click", e => {
         if (!(e.target.closest && e.target.closest('.chat-func-bar .icon-item[aria-label="表情"]'))) return;
-        [60, 200, 400].forEach(ms => setTimeout(ensureTab, ms));
-    }, true);
+        stopOpenChecks();
+        recheckLeft = 10;
+        openChecks = [60, 200, 400].map(ms => setTimeout(ensureTab, ms));
+    }, { capture: true, signal: events.signal });
 
     function applyNativeTabs() {
         const cfg = getConfig();
@@ -709,21 +783,24 @@ function installStickers(api, getConfig, toast) {
     }
 
     function ensureTab() {
+        if (disposed) return;
+        observePanel();
         applyNativeTabs();
-        const bar = document.querySelector(".expression-panel .sticker-panel__bar");
+        const bar = observedPanel?.querySelector(".sticker-panel__bar");
         const tc = bar && bar.querySelector(".tabs-container");
         const on = !!getConfig().stickers;
         // 面板开/关要在任何提前 return 之前记下：面板关掉时底栏也没了，
         // 以前会直接 return，panelWasOpen 一直停在 true，下次打开就认不出“刚打开”
-        const open = !!(on && tc && stickerPanel());
+        const open = !!(on && tc && panelRect());
         const justOpened = open && !panelWasOpen;
         panelWasOpen = open;
-        // 底栏出来了但面板还在展开动画里（尺寸不够）：过一会再看一次
-        if (on && tc && !open) {
-            if (!recheck) { if (recheckLeft <= 0) recheckLeft = 10; recheck = setTimeout(() => { recheck = 0; recheckLeft--; if (recheckLeft > 0) ensureTab(); }, 60); }
-        } else recheckLeft = 0;
+        // 只有 borderBox 足够且收到过展开信号时，才等 transform 动画走过原来的尺寸阈值。
+        if (on && tc && panelHasSize && !open && recheckLeft > 0) {
+            if (!recheck) recheck = setTimeout(() => { recheck = 0; recheckLeft--; ensureTab(); }, 60);
+        } else stopRecheck();
+        if (!open && active) { setLast(true); deactivate(); }
         const old = document.querySelectorAll(".qe-st-tab");
-        if (!on || !tc) { old.forEach(n => n.remove()); if (!on && active) deactivate(); return; }
+        if (!on || !tc) { old.forEach(n => n.remove()); return; }
         if (old.length === 1 && bar.firstElementChild !== old[0]) bar.prepend(old[0]);   // Vue 重排后可能被挤到后面
         if (!(old.length === 1 && bar.contains(old[0]))) {
             old.forEach(n => n.remove());
@@ -745,8 +822,29 @@ function installStickers(api, getConfig, toast) {
         if (justOpened && lastOursVal && !active) activate();
     }
 
+    function dispose() {
+        if (disposed) return;
+        disposed = true;
+        if (active) setLast(true);
+        deactivate();
+        stopRecheck();
+        stopOpenChecks();
+        events.abort();
+        panelObserver.disconnect();
+        panelAttributes.disconnect();
+        observedPanel = null;
+        observedAncestors = [];
+        document.querySelectorAll(".qe-st-tab").forEach(node => node.remove());
+        for (const [, , id] of NATIVE_TABS) document.body.removeAttribute("data-qe-hide-" + id);
+        view?.remove();
+        preview?.remove();
+        style.remove();
+        view = grid = tabsEl = preview = previewMedia = previewImage = previewName = null;
+    }
+
     if (loadOrder().length) reload(); // 将旧版只存在浏览器里的顺序迁到主进程。
-    return { ensure: ensureTab, reload, hide: deactivate };
+    ensureTab();
+    return { ensure: ensureTab, changed: panelChanged, reload, dispose };
 }
 
 
@@ -1503,18 +1601,34 @@ function start() {
     style.textContent = AR_CSS;
     (document.head || document.documentElement).appendChild(style);
 
-    api.getConfig().then(cfg => { if (cfg) config = cfg; }).catch(() => {});
+    api.getConfig().then(cfg => { if (cfg) config = cfg; stickers?.ensure(); }).catch(() => {});
     api.onConfigChanged(cfg => { if (cfg) config = cfg; reloadRecalled(); if (stickers) { stickers.ensure(); stickers.reload(); } });
     reloadRecalled();
     api.onRecalled((id, nick) => { recalled.set(String(id), nick || "对方"); markRecalled(); });
     if (location.hash.indexOf("#/setting") !== 0) stickers = installStickers(api, () => config, toast);
 
     // DOM 变动后 150ms 跑一次（滚动时合并成一次，不每帧跑）
-    let timer = 0;
-    new MutationObserver(() => {
+    let timer = 0, stickersDirty = false;
+    const domObserver = new MutationObserver(records => {
+        if (!stickersDirty && stickers?.changed(records)) stickersDirty = true;
         if (timer) return;
-        timer = setTimeout(() => { timer = 0; markRecalled(); checkPeer(); installQuoteWatch(); if (stickers) stickers.ensure(); }, 150);
-    }).observe(document.body, { childList: true, subtree: true });
+        timer = setTimeout(() => {
+            timer = 0;
+            markRecalled(); checkPeer(); installQuoteWatch();
+            if (stickersDirty) {
+                stickersDirty = false;
+                stickers?.ensure();
+            }
+        }, 150);
+    });
+    domObserver.observe(document.body, { childList: true, subtree: true });
+    addEventListener("pagehide", e => {
+        if (e.persisted) return;
+        domObserver.disconnect();
+        clearTimeout(timer);
+        stickers?.dispose();
+        stickers = null;
+    });
 
     installQuoteWatch();
 }
