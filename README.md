@@ -17,13 +17,13 @@ main 分支是 **SnowLora 版**：由 SnowLora 外部注入，不修改 QQ 安�
 | **引用时不带 @** | 点「引用」或双击消息引用后，删掉 QQ 自动插入的 `@对方` |
 | **戳一戳无冷却** | 右键头像点「戳一戳」不再受 10 秒冷却限制，可以连续戳。点的时候把界面自己的处理截下来，直接调内核 `sendNudge` 发，冷却判断不会跑。**默认关闭**，需要时在设置页打开 |
 | **卡片用浏览器打开** | 点 B 站、腾讯文档等「QQ小程序」分享卡片，取卡片里的网页链接用默认浏览器打开，不再弹「文件已损坏，请重新安装QQ」。没有网页链接的卡片照旧交给 QQ |
-| **禁止 QQ 更新** | 拦截更新配置推送、更新包下载和已弹出的更新提示，并隐藏「检查更新」入口。 |
+| **暂停 QQ 自动更新** | **默认关闭**。开启后，仅在 QQ 下次推送对应配置时关闭自动更新和自动安装开关。保留手动检查更新，不中断已有下载，不处理强制更新 |
 | **本地表情包** | 表情面板底部多一个「本地表情」分类：每个子文件夹是一个分组，另有独立的收藏分组。点一下直接发送，Ctrl/Shift + 点击发完不收起面板；底栏文件夹可拖动排序，设置页能隐藏 QQ 自带的「搜索表情」「默认表情」「我的收藏」 |
 | **本地表情云端同步（GitHub）** | 支持私有或公开仓库，按 Git blob SHA 跳过未变图片，大批量保存时分批提交。收藏和分组排序可跨设备同步，支持代理、启动自动拉取和可选的镜像删除。Token 独立存储，系统加密可用时加密，不写入配置或日志 |
 | **聊天图片右键保存到本地表情** | 在消息图片上右键点「保存到本地表情」，可预览图片、选择或新建分组、加入收藏。分组内按 MD5 去重，可选保存后同步到 GitHub |
 | **Telegram 贴纸包同步** | 使用免费的 Bot Token，按链接或短名添加贴纸包，勾选要同步的包并自定义分组。按 `file_unique_id` 跳过已同步的贴纸，静态 `.webp` 原样保存，动态 `.webm`、`.tgs` 和动画 `.webp` 自动转为透明 GIF，可联动推送到 GitHub |
 
-设置：QQ 设置窗左侧「**QQ 增强**」，每项单独开关，改了立刻生效。
+设置：QQ 设置窗左侧「**QQ 增强**」，每项可单独开关。暂停或恢复 QQ 自动更新从下一次配置推送起生效。如果当前 QQ 版本不下发对应开关，插件不会拦截下载或隐藏提醒。
 
 ## 安装
 
@@ -113,7 +113,11 @@ build.py              从 LiteLoader 版源码拼出 renderer.js
 python build.py <qq-enhance LiteLoader 版目录>
 ```
 
-脚本会将 `settings-ui.js`、`vue-bridge.js` 拼入输出的基础 `renderer.js`。重新生成时需合回 SnowLora 版的表情同步与聊天图片菜单逻辑。
+脚本会将 `settings-ui.js`、`vue-bridge.js` 拼入输出的基础 `renderer.js`。重新生成时需合回 SnowLora 版的表情同步、聊天图片菜单与自动更新设置。
+
+## 验证自动更新开关
+
+运行 `node --test dev/automatic-updates.test.cjs` 可在模拟的 SnowLora 环境中检查插件启动、开关切换与配置兼容性，无需启动 QQ。
 
 ## 发布
 
@@ -139,4 +143,5 @@ gh release create "v<版本>" --repo LilycleHeart/qqnt-enhance "dist/qq-enhance-
 ## 致谢
 
 本插件基于加载器 [SnowLora](https://github.com/SnowLuma/SnowLora) 由 MliKiowa开发，SnowLuma 维护，MIT 许可。
-「禁止 QQ 更新」功能基于 [LiteLoaderQQNT-NoUpdate-reload](https://github.com/Simon404Error/LiteLoaderQQNT-NoUpdate-reload) 
+
+暂停自动更新的配置开关参考了 [LiteLoaderQQNT-NoUpdate-reload](https://github.com/Simon404Error/LiteLoaderQQNT-NoUpdate-reload)。
