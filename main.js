@@ -52,6 +52,7 @@ const DEFAULTS = {
   showEmojiSearch: true,
   showEmojiDefault: true,
   showEmojiFav: true,
+  pauseAutoUpdate: false,
   cloudRepo: '',
   cloudBranch: 'main',
   cloudPath: '',
@@ -119,6 +120,63 @@ function saveConfig() {
   } catch (e) {
     log('save config failed: ' + e.message);
   }
+}
+
+/* ---------- 暂停 QQ 自动更新（默认关闭） ----------
+ * 只修改 QQ 下发的自动更新配置副本，保留手动检查、强制更新和其他业务数据。
+ * 复用现有窗口发送逻辑，不注册全局网络或 IPC 监听器。 */
+function pausedUpdateConfig(value, depth = 0) {
+  if (depth > 10 || value == null) return value;
+  if (typeof value === 'string') {
+    if (!/^\s*[\[{]/.test(value) || !/qqUpdate(?:Install)?Switch/.test(value)) return value;
+    try {
+      // 遇到无法在 JS 中无损表示的整数，保留整段原始配置。
+      const parsed = JSON.parse(value, (_, item) => {
+        if (typeof item === 'number' && (!Number.isFinite(item) ||
+            (Number.isInteger(item) && !Number.isSafeInteger(item)))) {
+          throw new RangeError('Unsafe configuration number');
+        }
+        return item;
+      });
+      const next = pausedUpdateConfig(parsed, depth + 1);
+      return next === parsed ? value : JSON.stringify(next);
+    } catch (_) { return value; }
+  }
+  if (typeof value !== 'object') return value;
+  const list = Array.isArray(value);
+  if (!list && Object.getPrototypeOf(value) !== Object.prototype && Object.getPrototypeOf(value) !== null) return value;
+  if (value.forceUpdate || value.isForceUpdate) return value;
+  let result = value;
+  for (const key of Object.keys(value)) {
+    const old = value[key];
+    let next = old;
+    if (key === 'qqUpdateSwitch' || key === 'qqUpdateInstallSwitch') {
+      if (old === true) next = false;
+      else if (old === 1) next = 0;
+      else if (old === '1') next = '0';
+      else if (old === 'true') next = 'false';
+    } else {
+      next = pausedUpdateConfig(old, depth + 1);
+    }
+    if (next === old) continue;
+    if (result === value) result = list ? value.slice() : { ...value };
+    result[key] = next;
+  }
+  return result;
+}
+
+function applyUpdatePreference(channel, args) {
+  if (!config.pauseAutoUpdate || typeof channel !== 'string') return;
+  // 直接推送，或由 QQNT 的统一消息通道包装成 { cmdName, payload }。
+  if (channel === 'onUnitedConfigUpdate' || channel === 'unitedConfig') {
+    if (args.length) args[0] = pausedUpdateConfig(args[0]);
+    return;
+  }
+  if (!channel.startsWith('RM_IPCFROM_')) return;
+  const packet = args[1];
+  if (typeof packet?.cmdName !== 'string' || !/(?:^|\/)onUnitedConfigUpdate$/.test(packet.cmdName)) return;
+  const payload = pausedUpdateConfig(packet.payload);
+  if (payload !== packet.payload) args[1] = { ...packet, payload };
 }
 
 /* ---------- 防撤回：存储 ---------- */
@@ -747,6 +805,7 @@ function hookWindow(window) {
   wc.__qqeHooked = true;
   const send = wc.send;
   wc.send = function (channel, ...args) {
+    try { applyUpdatePreference(channel, args); } catch (_) { /* 未知结构按原样发送 */ }
     if (typeof channel === 'string' && channel.includes('RM_IPCFROM_')) {
       const meta = args[0];
       if (meta && meta.callbackId && pendingNT.has(meta.callbackId)) {
