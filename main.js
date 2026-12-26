@@ -48,6 +48,7 @@ const DEFAULTS = {
   arkExternal: true,
   pangu: true,
   stickers: true,
+  stickerSearch: false,
   stickerDir: '',
   showEmojiSearch: true,
   showEmojiDefault: true,

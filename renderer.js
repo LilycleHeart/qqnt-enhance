@@ -49,6 +49,31 @@ const CSS = `
 #qe-sticker-view .qe-sp-cell:hover { background: var(--overlay_hover, rgba(127,127,127,.14)); }
 /* 格子定死 68px、图片铺满格子再 contain：大图不会撑开格子叠到一起 */
 #qe-sticker-view .qe-sp-cell img { display: block !important; width: 100% !important; height: 100% !important; max-width: none !important; max-height: none !important; object-fit: contain !important; pointer-events: none; }
+
+#qe-sticker-search {
+  position: fixed; z-index: 4600; box-sizing: border-box; width: min(336px, calc(100vw - 16px));
+  display: flex; flex-direction: column; padding: 5px; border: 1px solid rgba(127,127,127,.24);
+  border-radius: 14px; background: var(--ll-float-bg, var(--bg_top_light, Canvas));
+  color: var(--ll-on-glass, var(--text_primary, CanvasText)); font-size: 13px; line-height: 1.4;
+  box-shadow: var(--ll-float-shadow, 0 6px 24px rgba(0,0,0,.2)); backdrop-filter: blur(20px);
+}
+#qe-sticker-search .qe-search-list { position: relative; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+#qe-sticker-search [role="option"] {
+  display: flex; align-items: center; gap: 10px; border-radius: 9px; padding: 5px 8px;
+  cursor: pointer; user-select: none;
+}
+#qe-sticker-search [role="option"]:hover { background: var(--overlay_hover, rgba(127,127,127,.13)); }
+#qe-sticker-search [aria-selected="true"] { background: var(--overlay_active, rgba(var(--ll-brand-rgb,0,153,255),.2)); }
+#qe-sticker-search img {
+  width: 44px; height: 44px; flex: none; object-fit: contain; border-radius: 6px;
+  background: rgba(127,127,127,.08); pointer-events: none;
+}
+#qe-sticker-search .qe-search-label { min-width: 0; }
+#qe-sticker-search span, #qe-sticker-search small {
+  display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+}
+#qe-sticker-search small { color: var(--ll-on-glass-2, var(--text_secondary, inherit)); font-size: 12px; }
+#qe-sticker-search > small { padding: 5px 8px; flex: none; }
 #qe-sticker-preview {
   position: fixed; z-index: 4600; pointer-events: none; box-sizing: border-box;
   display: flex; flex-direction: column; gap: 4px; padding: 6px; overflow: hidden;
@@ -158,7 +183,260 @@ function appimg(p) {
     return "appimg://" + encodeURI(String(p).replace(/\\/g, "/")).replace(/#/g, "%23").replace(/\?/g, "%3F");
 }
 
+// Only an explicit choice can send. The search is scoped to one plain-text
+// draft and the peer that owned it when the first keystroke was observed.
+function installStickerSearch(api, peerNow, toast) {
+    const events = new AbortController();
+    const capture = { capture: true, signal: events.signal };
+    const selector = ".chat-input-area .ProseMirror";
+    const popupId = "qe-sticker-search";
+    let session = null, popup = null, selected = -1, composing = false;
+    let options = [];
+    let watchdog = 0, delayed = 0;
+    const normalize = s => s.normalize("NFKC").toLowerCase();
+
+    function query(editor) {
+        if (!editor?.isConnected || editor !== document.activeElement || !editor.isContentEditable ||
+            !editor.matches(selector) || !editor.textContent.startsWith("/")) return null;
+        // Exclude multi-line drafts, quotes, mentions, images and rich inline nodes.
+        const line = editor.childElementCount === 1 && editor.firstElementChild.matches("p") ?
+            editor.firstElementChild : editor;
+        if (line.childElementCount && !(line.childElementCount === 1 &&
+            line.lastChild?.matches?.("br.ProseMirror-trailingBreak"))) return null;
+        const text = line.textContent;
+        if (line !== editor && text !== editor.textContent) return null;
+        if (!/^\/[^\s/\\][^/\\\r\n]{0,127}$/u.test(text)) return null;
+        const sel = getSelection();
+        if (!sel?.rangeCount || !sel.isCollapsed || !line.contains(sel.focusNode)) return null;
+        const tail = sel.getRangeAt(0).cloneRange();
+        tail.setEnd(line, line.childNodes.length);
+        if (tail.toString()) return null;
+        const input = editor.closest(".chat-input-area");
+        const active = editor.getAttribute("aria-activedescendant");
+        if (active && !active.startsWith(popupId + "-")) return null;
+        if (editor.getAttribute("aria-expanded") === "true" ||
+            input.querySelector('[role="listbox"]:not([hidden]), [role="menu"]:not([hidden])')?.getClientRects().length) return null;
+        const pane = editor.closest(".aio,.chat-container") || document;
+        const areas = pane.querySelectorAll(".chat-msg-area");
+        if (areas.length !== 1) return null;
+        const peer = peerNow(areas[0]);
+        return peer?.chatType ? { editor, line, text, area: areas[0], peer } : null;
+    }
+
+    function sameChat(a, b) {
+        return a && b && a.editor === b.editor && a.area === b.area &&
+            a.peer.chatType === b.peer.chatType && a.peer.peerUid === b.peer.peerUid && a.peer.guildId === b.peer.guildId;
+    }
+
+    function valid(s) {
+        if (!s || session !== s || composing || document.hidden) return false;
+        const current = query(s.editor);
+        return sameChat(s, current) && s.line === current.line && s.text === current.text;
+    }
+
+    function hide() {
+        popup?.remove();
+        popup = null;
+        options = [];
+        selected = -1;
+        if (session?.editor.getAttribute("aria-activedescendant")?.startsWith(popupId + "-"))
+            session.editor.removeAttribute("aria-activedescendant");
+    }
+
+    function cancel() {
+        clearTimeout(delayed);
+        clearInterval(watchdog);
+        watchdog = 0;
+        hide();
+        session = null;
+    }
+
+    function indexFiles(data) {
+        const items = [], seen = new Set(), favs = new Set(data.favs || []);
+        const root = (data.root || "").replace(/\\/g, "/").replace(/\/?$/, "/");
+        for (const group of data.groups || []) for (const file of group.files) {
+            if (seen.has(file)) continue;
+            seen.add(file);
+            const path = file.replace(/\\/g, "/");
+            const name = path.slice(path.lastIndexOf("/") + 1);
+            const folder = path.startsWith(root) ? path.slice(root.length).split("/").slice(0, -1).join(" / ") : "";
+            const key = normalize(name);
+            items.push({ file, name, group: folder || group.name, key, stem: key.replace(/\.[^.]+$/, ""), favorite: favs.has(file) });
+        }
+        return items;
+    }
+
+    function position() {
+        if (!popup) return;
+        const rect = session.editor.getBoundingClientRect();
+        const above = rect.top - 16, below = innerHeight - rect.bottom - 16;
+        if (!rect.width || !rect.height || Math.max(above, below) < 90) { cancel(); return; }
+        popup.style.maxHeight = Math.min(318, Math.max(above, below)) + "px";
+        popup.style.left = Math.max(8, Math.min(rect.left, innerWidth - popup.offsetWidth - 8)) + "px";
+        popup.style.top = (above >= below ? rect.top - popup.offsetHeight - 8 : rect.bottom + 8) + "px";
+    }
+
+    async function choose(s, item, image) {
+        if (!valid(s)) { if (session === s) cancel(); return; }
+        if (s.sending) return;
+        s.sending = true;
+        hide();
+        try {
+            const result = await api.stickerSend(s.peer, item.file, { w: image.naturalWidth, h: image.naturalHeight });
+            if (!valid(s)) { if (session === s) cancel(); return; }
+            if (result?.pending || result == null) {
+                cancel();
+                toast("未收到发送确认，请先检查聊天记录");
+                return;
+            }
+            if (result === false || result.error || result.success === false || (result.result !== undefined && result.result !== 0))
+                throw new Error("Send failed");
+            cancel();
+            // Use the browser's normal edit path so ProseMirror records the
+            // deletion. Never erase a changed draft or a replacement editor.
+            const range = document.createRange();
+            range.selectNodeContents(s.line);
+            const sel = getSelection();
+            sel.removeAllRanges();
+            sel.addRange(range);
+            if (!document.execCommand("delete")) {
+                range.deleteContents();
+                s.editor.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "deleteContentBackward" }));
+            }
+        } catch (_) {
+            if (session === s) { cancel(); toast("表情发送失败，已保留输入内容"); }
+        }
+    }
+
+    function render(s) {
+        hide();
+        const term = normalize(s.text.slice(1).trim());
+        const buckets = Array.from({ length: 6 }, () => []);
+        let total = 0;
+        for (const item of s.items) {
+            const offset = item.key.indexOf(term);
+            if (offset === -1) continue;
+            const rank = item.key === term || item.stem === term ? 0 : offset === 0 ? 1 : 2;
+            const bucket = buckets[rank * 2 + Number(!item.favorite)];
+            if (bucket.length < 16) bucket.push(item);
+            total++;
+        }
+        clearTimeout(delayed);
+        if (!total) {
+            clearInterval(watchdog);
+            watchdog = 0;
+            // Retain the index briefly while the user corrects a typo.
+            delayed = setTimeout(cancel, 15000);
+            return;
+        }
+        // Vue can switch peers without navigation or an editor replacement.
+        if (!watchdog) watchdog = setInterval(() => { if (!valid(s)) cancel(); }, 200);
+        popup = document.createElement("div");
+        popup.id = popupId;
+        const list = document.createElement("div");
+        list.className = "qe-search-list";
+        list.setAttribute("role", "listbox");
+        list.setAttribute("aria-label", "本地表情");
+        popup.appendChild(list);
+        for (const item of buckets.flat().slice(0, 16)) {
+            const row = document.createElement("div");
+            row.id = popupId + "-" + list.childElementCount;
+            row.setAttribute("role", "option");
+            row.setAttribute("aria-selected", "false");
+            const image = document.createElement("img");
+            image.src = appimg(item.file);
+            image.alt = "";
+            const label = document.createElement("div");
+            label.className = "qe-search-label";
+            const name = document.createElement("span"), group = document.createElement("small");
+            name.textContent = item.name;
+            group.textContent = (item.favorite ? "★ " : "") + item.group;
+            label.append(name, group);
+            row.append(image, label);
+            row.addEventListener("mousedown", e => e.preventDefault());
+            row.addEventListener("click", e => {
+                if (e.isTrusted && row.isConnected) choose(s, item, image);
+            });
+            options.push(() => choose(s, item, image));
+            list.appendChild(row);
+        }
+        const hint = document.createElement("small");
+        hint.textContent = "本地表情 · ↑↓ 选择，回车发送，Esc 取消" + (total > 16 ? " · 前 16 项" : "");
+        popup.appendChild(hint);
+        document.body.appendChild(popup);
+        position();
+    }
+
+    function search(editor) {
+        const next = query(editor);
+        if (!next || composing) { cancel(); return; }
+        if (sameChat(session, next) && !session.sending) {
+            Object.assign(session, next);
+            if (session.items) render(session);
+            return;
+        }
+        cancel();
+        const s = session = next;
+        // One directory read per search, even if the user types while it is loading.
+        delayed = setTimeout(async () => {
+            try {
+                const data = await api.stickerList();
+                if (!valid(s)) { if (session === s) cancel(); return; }
+                s.items = indexFiles(data);
+                render(s);
+            } catch (_) {
+                if (session === s) { cancel(); toast("本地表情读取失败"); }
+            }
+        }, 70);
+    }
+
+    document.addEventListener("input", e => {
+        if (e.target.matches?.(selector) && !e.isComposing) search(e.target);
+    }, capture);
+    document.addEventListener("compositionstart", () => { composing = true; cancel(); }, capture);
+    document.addEventListener("compositionend", e => {
+        composing = false;
+        if (e.target.matches?.(selector)) search(e.target);
+    }, capture);
+    document.addEventListener("focusout", e => { if (session?.editor === e.target) cancel(); }, capture);
+    document.addEventListener("pointerdown", e => {
+        if (session && !session.editor.contains(e.target) && !popup?.contains(e.target)) cancel();
+    }, capture);
+    window.addEventListener("keydown", e => {
+        if (!session || e.target !== session.editor || e.isComposing || e.keyCode === 229 ||
+            e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || !e.isTrusted) return;
+        if (e.key === "Escape") { cancel(); return; }
+        if (e.key === "Enter" && (session.sending || selected !== -1)) {
+            e.preventDefault();
+            e.stopImmediatePropagation();
+            if (!valid(session)) { cancel(); return; }
+            if (!session.sending && !e.repeat) options[selected]();
+        } else if (popup && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
+            if (!valid(session)) { cancel(); return; }
+            e.preventDefault();
+            e.stopImmediatePropagation();
+            const list = popup.firstElementChild, rows = list.children;
+            if (selected >= 0) rows[selected].setAttribute("aria-selected", "false");
+            if (e.key === "ArrowDown") selected = (selected + 1) % rows.length;
+            else selected = (selected < 1 ? rows.length : selected) - 1;
+            const row = rows[selected];
+            row.setAttribute("aria-selected", "true");
+            session.editor.setAttribute("aria-activedescendant", row.id);
+            if (row.offsetTop < list.scrollTop) list.scrollTop = row.offsetTop;
+            else if (row.offsetTop + row.offsetHeight > list.scrollTop + list.clientHeight)
+                list.scrollTop = row.offsetTop + row.offsetHeight - list.clientHeight;
+        }
+    }, capture);
+    window.addEventListener("resize", position, capture);
+    window.addEventListener("hashchange", cancel, capture);
+    document.addEventListener("visibilitychange", cancel, capture);
+    window.addEventListener("blur", cancel, { signal: events.signal });
+    window.addEventListener("pagehide", cancel, capture);
+    return { cancel, dispose() { events.abort(); cancel(); } };
+}
+
 function installStickers(api, getConfig, toast) {
+    let slashSearch = null;
     let data = { groups: [], favs: [], root: "" };
     let favSet = new Set();
     let tab = localStorage.getItem(TAB_KEY) || FAV;
@@ -253,14 +531,13 @@ function installStickers(api, getConfig, toast) {
         return false;
     }
 
-    function peerNow() {
+    function peerNow(area = document.querySelector(".chat-msg-area")) {
         try {
-            const area = document.querySelector(".chat-msg-area");
             for (const inst of (area && area.__VUE__) || []) {
                 const p = inst && inst.props && inst.props.peer;
                 if (p && p.peerUid) return { chatType: p.chatType, peerUid: String(p.peerUid), guildId: p.guildId ? String(p.guildId) : "" };
             }
-            const m = document.querySelector(".chat-msg-area .message");
+            const m = area?.querySelector(".message");
             const rec = m && m.__VUE__ && m.__VUE__[0] && m.__VUE__[0].props && m.__VUE__[0].props.msgRecord;
             if (rec && rec.peerUid) return { chatType: rec.chatType, peerUid: String(rec.peerUid), guildId: rec.guildId ? String(rec.guildId) : "" };
         } catch (e) {}
@@ -305,6 +582,7 @@ function installStickers(api, getConfig, toast) {
 
     async function reload() {
         if (disposed) return;
+        slashSearch?.cancel();
         const version = ++reloadNumber;
         let next;
         try { next = await api.stickerList(); } catch (e) { return; }
@@ -789,6 +1067,12 @@ function installStickers(api, getConfig, toast) {
         const bar = observedPanel?.querySelector(".sticker-panel__bar");
         const tc = bar && bar.querySelector(".tabs-container");
         const on = !!getConfig().stickers;
+        if (on && getConfig().stickerSearch) {
+            slashSearch ??= installStickerSearch(api, peerNow, toast);
+        } else if (slashSearch) {
+            slashSearch.dispose();
+            slashSearch = null;
+        }
         // 面板开/关要在任何提前 return 之前记下：面板关掉时底栏也没了，
         // 以前会直接 return，panelWasOpen 一直停在 true，下次打开就认不出“刚打开”
         const open = !!(on && tc && panelRect());
@@ -830,6 +1114,7 @@ function installStickers(api, getConfig, toast) {
         stopRecheck();
         stopOpenChecks();
         events.abort();
+        slashSearch?.dispose();
         panelObserver.disconnect();
         panelAttributes.disconnect();
         observedPanel = null;
@@ -921,7 +1206,7 @@ function installStickers(api, getConfig, toast) {
 // 消息数据从 .message 元素上的 __VUE__[0].props.msgRecord 读（QQ 9.9.36 实测）。
 
 const api = window.qq_enhance;
-let config = { antiRecall: true, chatPos: true, repeat: true, pokeNoCd: false, quoteNoAt: true, arkExternal: true, pangu: true, stickers: true, stickerDir: "", showEmojiSearch: true, showEmojiDefault: true, showEmojiFav: true, pauseAutoUpdate: false };
+let config = { antiRecall: true, chatPos: true, repeat: true, pokeNoCd: false, quoteNoAt: true, arkExternal: true, pangu: true, stickers: true, stickerSearch: false, stickerDir: "", showEmojiSearch: true, showEmojiDefault: true, showEmojiFav: true, pauseAutoUpdate: false };
 let stickers = null;
 
 function recordOf(el) {
@@ -1648,6 +1933,7 @@ const FEATURES = [
     ["arkExternal", "卡片用浏览器打开", "点 B 站等分享卡片（QQ小程序），用电脑默认浏览器打开网页，不再弹「文件已损坏」。"],
     ["pauseAutoUpdate", "暂停 QQ 自动更新", "默认关闭。仅在 QQ 下次推送自动更新配置时生效，保留手动检查更新。已开始的下载和强制更新不受影响。"],
     ["stickers", "本地表情包", "表情面板底部多一个「本地表情」分类，发送表情文件夹里的图片。每个子文件夹是一个分组，另有收藏分组。"],
+    ["stickerSearch", "斜杠搜索本地表情", "默认关闭，需开启本地表情包。单独输入 /文件名，点击预览或用 ↑↓ 选中后按回车发图，Esc 取消。"],
 ];
 
 function fmtBytes(n) {
