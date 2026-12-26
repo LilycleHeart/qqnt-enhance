@@ -16,7 +16,7 @@
 //   [x] hookWindow 监听器累积修复（R1）
 //   [x] M5 防撤回异步重写：对齐上游 b226822 的 handle()/restoreOne/collectMessageRecords/预取，
 //       兜底（50ms×11 重试、500ms 硬超时、recentFetches 5s 去重、MAX_RECORDS=1000）原样保留
-const BUILD = '1.4.0+snowlora.1';
+const BUILD = '1.4.0+snowlora.2';
 const require = process.getBuiltinModule('module').createRequire(snowlora.script);
 const fs = require('node:fs');
 const path = require('node:path');

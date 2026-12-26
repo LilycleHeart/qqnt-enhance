@@ -74,6 +74,19 @@ test('starts without a global electron; old settings never opt the user in', asy
   }
 });
 
+test('slash search is opt-in and preserves independent sticker and update preferences on restart', async () => {
+  const { methods, writes } = await boot({ stickerSearch: 'true' });
+  assert.equal(methods.getConfig().stickerSearch, false);
+  methods.setConfig([{ stickerSearch: true }]);
+  methods.setConfig([{ stickers: false }]);
+  const [file, saved] = writes.at(-1);
+  assert.equal(file, 'config.json');
+  const restored = (await boot(saved)).methods.getConfig();
+  assert.equal(restored.stickerSearch, true);
+  assert.equal(restored.stickers, false);
+  assert.equal(restored.pauseAutoUpdate, false);
+});
+
 test('setting takes effect on the next push and restores normal forwarding when disabled', async () => {
   const { methods, push, writes } = await boot();
   const input = Object.freeze({ qqUpdateSwitch: true, qqUpdateInstallSwitch: 1 });
