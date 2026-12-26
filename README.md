@@ -6,6 +6,15 @@ QQNT 功能插件合集：防撤回 · 记住浏览位置 · 右键复读 · 发
 
 main 分支是 **SnowLora 版**：由 SnowLora 外部注入，不修改 QQ 安装文件。需要 SnowLora 0.3.0 及以上（见 `snowlora-plugin.json` 的 `minSnowLora`），在 Windows 版 QQ 9.9.36 上开发和测试。外观相关的（主题、Markdown、@ 高亮、名字颜色、入场动画）在姊妹插件 **[琉璃 Liuli · qqnt-liuli-theme](https://github.com/LilycleHeart/qqnt-liuli-theme)** 里。
 
+## 设置导航
+
+在「QQ 设置 → QQ 增强」按 Ctrl + K，输入关键词后可用方向键和回车跳到对应控件。搜索匹配设置名称与说明，不读取凭据或聊天内容。
+
+- 「功能」管理会话、浏览、输入和自动更新偏好。
+- 「本地表情」管理表情目录、斜杠搜索和 QQ 原生表情入口。
+- 「云同步」将 GitHub、Telegram 的连接、同步选项与操作状态分开显示。
+- 「数据」查看防撤回数据占用。清空本地记录有独立确认步骤。
+
 ## 功能
 
 | 功能 | 说明 |

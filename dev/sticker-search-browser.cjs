@@ -199,6 +199,7 @@ async function exercise(page) {
             document.body.appendChild(view);
             await window.__qeRenderSettings(view);
         });
+        await settings.getByRole('tab', { name: '本地表情', exact: true }).click();
         const toggle = settings.locator('.qe-features setting-item').filter({hasText: '斜杠搜索本地表情'}).locator('setting-switch');
         for (const enabled of [true,false]) {
             await toggle.click();
