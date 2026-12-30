@@ -194,7 +194,7 @@ async function actions(browser) {
   const screenshot = async name => {
     if (out) await page.screenshot({ path: path.join(out, name + '.png') });
   };
-  assert.equal(await q('[data-feature]').count(), 13);
+  assert.equal(await q('[data-feature]').count(), 14);
   assert.equal(await q('setting-switch:not([aria-checked])').count(), 0);
   await tab(page, '功能').press('ArrowRight');
   assert.equal(await tab(page, '本地表情').getAttribute('aria-selected'), 'true');

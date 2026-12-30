@@ -1206,7 +1206,7 @@ function installStickers(api, getConfig, toast) {
 // 消息数据从 .message 元素上的 __VUE__[0].props.msgRecord 读（QQ 9.9.36 实测）。
 
 const api = window.qq_enhance;
-let config = { antiRecall: true, chatPos: true, repeat: true, pokeNoCd: false, quoteNoAt: true, arkExternal: true, pangu: true, stickers: true, stickerSearch: false, stickerDir: "", showEmojiSearch: true, showEmojiDefault: true, showEmojiFav: true, pauseAutoUpdate: false };
+let config = { antiRecall: true, chatPos: true, repeat: true, pokeNoCd: false, quoteNoAt: true, arkExternal: true, pangu: true, stickers: true, stickerSearch: false, stickerDir: "", showEmojiSearch: true, showEmojiDefault: true, showEmojiFav: true, pauseAutoUpdate: false, hideQzoneFeed: false };
 let stickers = null;
 
 function recordOf(el) {
@@ -1252,6 +1252,21 @@ const AR_CSS = `
   color: var(--ll-brand, var(--brand_standard, #1d9bf0));
   white-space: nowrap;
 }`;
+
+/* ════════════════ 1.1 隐藏群成员「更新说说」标签 ════════════════
+ * 群里有人更新了 QQ 空间/动态，右侧成员列表会在名字后加一个 .qzone-feed 小标签
+ * （里面是「更新说说」或「更新动态」）。按类名整块隐藏，只管成员列表，别处同名的不管。
+ * 用 body 属性做开关，Vue 重渲染时不用补节点。 */
+const QZ_CSS = `
+body[data-qe-hide-qzone-feed] .group-member-list .qzone-feed { display: none !important; }
+`;
+
+function applyQzoneFeed() {
+    const hide = !!config.hideQzoneFeed;
+    if (document.body.hasAttribute("data-qe-hide-qzone-feed") !== hide) {
+        document.body.toggleAttribute("data-qe-hide-qzone-feed", hide);
+    }
+}
 
 function markRecalled() {
     if (!recalled.size) return;
@@ -1886,8 +1901,14 @@ function start() {
     style.textContent = AR_CSS;
     (document.head || document.documentElement).appendChild(style);
 
-    api.getConfig().then(cfg => { if (cfg) config = cfg; stickers?.ensure(); }).catch(() => {});
-    api.onConfigChanged(cfg => { if (cfg) config = cfg; reloadRecalled(); if (stickers) { stickers.ensure(); stickers.reload(); } });
+    const qzStyle = document.createElement("style");
+    qzStyle.id = "qq-enhance-qzone-style";
+    qzStyle.textContent = QZ_CSS;
+    (document.head || document.documentElement).appendChild(qzStyle);
+    applyQzoneFeed();
+
+    api.getConfig().then(cfg => { if (cfg) config = cfg; stickers?.ensure(); applyQzoneFeed(); }).catch(() => {});
+    api.onConfigChanged(cfg => { if (cfg) config = cfg; reloadRecalled(); applyQzoneFeed(); if (stickers) { stickers.ensure(); stickers.reload(); } });
     reloadRecalled();
     api.onRecalled((id, nick) => { recalled.set(String(id), nick || "对方"); markRecalled(); });
     if (location.hash.indexOf("#/setting") !== 0) stickers = installStickers(api, () => config, toast);
@@ -1930,6 +1951,7 @@ const FEATURES = [
     ["quoteNoAt", "引用时不带 @", "引用消息时取消自动插入的 @ 对方。"],
     ["pangu", "发送时自动 pangu", "自动在中文与英文、数字之间加空格。消息开头输入两个逗号可跳过这一次。"],
     ["arkExternal", "卡片用浏览器打开", "用默认浏览器打开分享卡片中的网页链接。"],
+    ["hideQzoneFeed", "隐藏群成员动态标签", "群成员列表里，不再显示群昵称后面的「更新说说 / 更新动态」标签。"],
     ["pauseAutoUpdate", "暂停 QQ 自动更新", "QQ 下次推送更新配置时生效。仍可手动检查更新，已开始的下载和强制更新不受影响。"],
     ["stickers", "本地表情包", "在表情面板中显示本地图片，每个子文件夹对应一个分组。"],
     ["stickerSearch", "斜杠搜索本地表情", "在聊天框输入 /文件名，用方向键选中后按回车发送，按 Esc 取消。"],
@@ -2717,7 +2739,7 @@ function installTelegramSettings(view, cfg) {
       <div class="qe-content">
         <section ${panel('features')}>
           <setting-section>${heading('chat', '会话与浏览', count)}
-            <setting-list class="qe-features" data-switches="antiRecall chatPos arkExternal"></setting-list>
+            <setting-list class="qe-features" data-switches="antiRecall chatPos arkExternal hideQzoneFeed"></setting-list>
           </setting-section>
           <setting-section>${heading('send', '输入与互动', count)}
             <setting-list class="qe-features" data-switches="repeat quoteNoAt pangu pokeNoCd"></setting-list>

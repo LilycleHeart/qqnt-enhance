@@ -351,7 +351,7 @@
       <div class="qe-content">
         <section ${panel('features')}>
           <setting-section>${heading('chat', '会话与浏览', count)}
-            <setting-list class="qe-features" data-switches="antiRecall chatPos arkExternal"></setting-list>
+            <setting-list class="qe-features" data-switches="antiRecall chatPos arkExternal hideQzoneFeed"></setting-list>
           </setting-section>
           <setting-section>${heading('send', '输入与互动', count)}
             <setting-list class="qe-features" data-switches="repeat quoteNoAt pangu pokeNoCd"></setting-list>

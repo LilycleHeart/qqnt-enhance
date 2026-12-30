@@ -54,6 +54,7 @@ const DEFAULTS = {
   showEmojiDefault: true,
   showEmojiFav: true,
   pauseAutoUpdate: false,
+  hideQzoneFeed: false,
   cloudRepo: '',
   cloudBranch: 'main',
   cloudPath: '',
